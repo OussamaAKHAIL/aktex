@@ -1,5 +1,89 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-25
+
+### Added
+- **About AKTeX** — at the bottom of Settings: the version, details to copy into a bug
+  report (AKTeX, Windows and LaTeX versions, nothing personal), a link to report a
+  problem on GitHub, the MIT license, and the licenses of everything AKTeX includes.
+- **Packages load themselves** — when a plot, a code box, a color, an image, a symbol, a
+  table or a formula needs a package, AKTeX adds the `\usepackage` line to the main
+  file. Nothing is added when it is already loaded, also from your own preamble files.
+- **Plot generator** — draw functions of x, or lines, points and bars from data typed
+  or pasted from Excel. Everyday notation such as `2x`, `x sin(x)` and `0,5` works,
+  and mistakes are explained before anything is inserted.
+- **Styles and colors** — bold, italic, size, text color or highlight for the selected
+  text, in normal text and in formulas. The text stays selected, so styles can be
+  combined.
+- **Code boxes** — 20 languages, with line numbers, frame and colors of your choice.
+  Accents in the code work, and the next box starts with the same choices.
+- **Table generator** — fill in a grid, choose lines and the alignment of each
+  column, and insert the LaTeX table, with a caption and label if you want.
+  Characters such as `&`, `%` and `_` are escaped; formulas and commands are kept.
+- **Symbol picker** — Greek letters, operators, relations, arrows and sets in a
+  panel that stays open. `$…$` is added only outside a formula.
+- **Relations and arrows** (≤, ≠, ≈, →, ⇒ …) in the formula editor.
+- **Homepage** — AKTeX starts with a list of your projects. Every project you
+  open or import is remembered with its last-opened date, newest first, and ×
+  takes one off the list without touching its folder. The AKTeX logo brings you
+  there and back.
+- **New project** — the homepage can create a project: a folder with a small
+  `main.tex` that compiles as it is.
+- **Compiler choice** — the gear button opens Settings, where you can choose
+  `pdflatex.exe` yourself or let AKTeX find it. The choice is remembered.
+- **Folders in the project tree** — folders expand and close with a click, and
+  start closed. Opening a file from a tab, the outline or SyncTeX opens the
+  folders around it.
+- **“+” menu** — click a folder, then “+” to add a new file or folder inside it.
+  The highlighted folder is where new items go. The right-click menu can create
+  folders too, and names are now typed in the app instead of a Windows dialog.
+
+### Fixed
+- **Main document without a `main.tex`** — AKTeX compiles the first file that has
+  a `\begin{document}`. Before, it could pick a chapter in a subfolder instead.
+- **Unexpected compiler** — a slow TeX Live gets 10 seconds to answer instead of 2.
+  If AKTeX still has to use another compiler, it says which one and why.
+- **Compile right after launch** — Compile waits for the compiler search instead
+  of reporting that no compiler was found.
+- **Switching projects** — the last words typed are saved first, a project whose
+  edits cannot be saved stays open, and the previous PDF is cleared.
+- **Undo after switching files** — `Ctrl`+`Z` no longer brings the previous file's
+  text into the file you just opened.
+- **Files without edits are not rewritten** — changes made outside AKTeX are no
+  longer overwritten, and deleting an open file no longer brings it back.
+- **Files changed by another program** — after a Git pull or a OneDrive sync, open
+  files show the new version, and `Ctrl`+`Z` brings yours back. If you were editing
+  the file, AKTeX asks which version to keep instead of overwriting the other one.
+- **Failed compiles** — an older PDF is no longer shown as the result of a compile
+  that failed.
+- **Stop** — ends the whole compile, also in a project with a bibliography, and is no
+  longer reported as a success or a failure.
+- **To PDF from a chapter** works when the main file is not called `main.tex`.
+- **`cases`, `pmatrix` and `bmatrix`** from the formula editor are inserted inside a
+  formula.
+- **File properties** — `AKTeX.exe` shows its own version in Windows instead of
+  Electron's.
+- **Project tree** — shows the new PDF after a compile, and an inserted image.
+- **Renaming** — files that are open, also inside a renamed folder, keep saving to
+  the right place. Names are typed in the app, and an existing file is never
+  replaced.
+- **Deleting a folder** — closes the tabs of the files inside it, and a delete that
+  fails now says so.
+- **Same file in two tabs** — a file reached through `\input{./chapter}` no longer
+  opens a second tab, where one copy could overwrite the other.
+- **PDF text selection** — text in the PDF preview can now really be selected
+  and copied, also across pages, backwards, or starting in the margin. The 0.1.2
+  fix stopped a drag from arming SyncTeX, but text selection was still turned
+  off for the whole window.
+- **Formula hover** — the preview appears only while the mouse is over a formula.
+  It no longer treats a line of normal text as an equation, and it now works for
+  formulas that span several lines.
+- **Formula preview errors** — the formula editor and viewer accept formulas
+  pasted with `$…$`, `\[…\]`, `\label{…}` or an environment such as `align`, and
+  the preview follows the selected environment.
+
 ## [0.1.2] - 2026-11-04
 
 ### Added
