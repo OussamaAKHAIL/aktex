@@ -1,6 +1,6 @@
 // AKTeX — CodeMirror 6 editor setup.
 
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -36,6 +36,7 @@ export interface EditorCallbacks {
 }
 
 let view: EditorView | null = null;
+const undoHistory = new Compartment();
 
 export function initEditor(
   container: HTMLElement,
@@ -46,7 +47,7 @@ export function initEditor(
     doc: initialContent,
     extensions: [
       lineNumbers(),
-      history(),
+      undoHistory.of(history()),
       highlightActiveLine(),
       EditorView.lineWrapping,
       drawSelection(),
@@ -120,9 +121,20 @@ export function getEditorContent(): string {
 
 export function setEditorContent(content: string): void {
   if (!view) return;
+  // Undo must not bring another file's text into this one, so start it afresh.
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: content },
+    effects: undoHistory.reconfigure([]),
   });
+  view.dispatch({ effects: undoHistory.reconfigure(history()) });
+}
+
+/** Another version of the same file. Undo brings the previous one back. */
+export function replaceEditorContent(content: string): void {
+  if (!view) return;
+  const line = getCursorLine();
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } });
+  scrollEditorToLine(line);
 }
 
 export function getEditorSelection(): EditorSelection {
@@ -189,11 +201,24 @@ export function getCursorPosition(): { line: number; ch: number } {
   return { line: line.number, ch: pos - line.from };
 }
 
-export function getLineAtCoords(x: number, y: number): number | null {
+export function getCursorOffset(): number {
+  return view?.state.selection.main.head ?? 0;
+}
+
+/** Offset of the character under the mouse, or null over empty space. */
+export function getOffsetAtCoords(x: number, y: number): number | null {
   if (!view) return null;
-  const pos = view.posAtCoords({ x, y });
-  if (pos === null) return null;
-  return view.state.doc.lineAt(pos).number;
+  const nearest = view.posAtCoords({ x, y });
+  if (nearest === null) return null;
+  // posAtCoords snaps to the closest gap between two characters, even from the
+  // blank area after a line, so check the characters on both sides of that gap.
+  for (const offset of [nearest, nearest - 1]) {
+    const box = offset >= 0 ? view.coordsForChar(offset) : null;
+    if (!box) continue;
+    const slack = Math.max(0, view.defaultLineHeight - (box.bottom - box.top)) / 2 + 1;
+    if (x >= box.left && x <= box.right && y >= box.top - slack && y <= box.bottom + slack) return offset;
+  }
+  return null;
 }
 
 export function insertTextAtCursor(text: string): void {
@@ -206,6 +231,11 @@ export function insertTextAtCursor(text: string): void {
   view.focus();
 }
 
+/** An addition the user did not type: the cursor stays, and undo skips it. */
+export function insertQuietly(offset: number, text: string): void {
+  view?.dispatch({ changes: { from: offset, insert: text }, annotations: Transaction.addToHistory.of(false) });
+}
+
 export function insertBlockAtCursor(text: string): void {
   if (!view) return;
   const selection = view.state.selection.main;
@@ -214,6 +244,31 @@ export function insertBlockAtCursor(text: string): void {
   const before = atLineStart && line.number === 1 ? '' : '\n';
   const after = '\n';
   insertTextAtCursor(`${before}${text}${after}`);
+}
+
+/**
+ * Puts LaTeX around the selection, or the cursor, and keeps the text selected so
+ * another style can follow. Returns false when `wrap` refuses. Spaces and line ends
+ * at the edges stay outside: a triple click selects the one that ends a paragraph.
+ */
+export function wrapSelection(wrap: (from: number, to: number) => { before: string; after: string } | null): boolean {
+  if (!view) return false;
+  const selection = view.state.selection.main;
+  const text = view.state.sliceDoc(selection.from, selection.to);
+  let from = selection.to - text.trimStart().length;
+  const to = from + text.trim().length;
+  // A double click on \alpha leaves its backslash out.
+  if (/^[a-zA-Z]/.test(text) && /(?<!\\)(?:\\\\)*\\$/.test(view.state.sliceDoc(Math.max(0, from - 9), from))) from -= 1;
+  const around = wrap(from, to);
+  if (around) {
+    view.dispatch({
+      changes: [{ from, insert: around.before }, { from: to, insert: around.after }],
+      selection: { anchor: from + around.before.length, head: to + around.before.length },
+      userEvent: 'input.style', // each style is its own undo step, however quick the clicks
+    });
+  }
+  view.focus();
+  return around !== null;
 }
 
 export function replaceSelection(text: string): void {

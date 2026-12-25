@@ -1,6 +1,8 @@
 // AKTeX — offline formula editor and formula viewer, powered by KaTeX.
 
 import katex from 'katex';
+import { Formula, parseDelimited } from '../editor/math';
+import { askName } from './name-prompt';
 import { escapeHtml, toast } from './toast';
 
 export interface FormulaToolsOptions {
@@ -26,7 +28,7 @@ interface SavedFormula {
 
 const MINE_KEY = 'aktex.formulas.mine';
 
-const CATEGORIES: Category[] = [
+export const CATEGORIES: Category[] = [
   {
     id: 'symbols',
     label: 'Symbols',
@@ -39,6 +41,30 @@ const CATEGORIES: Category[] = [
       { latex: '\\infty' }, { latex: '\\partial' }, { latex: '\\nabla' }, { latex: '\\emptyset' },
       { latex: '\\neg' }, { latex: '\\land' }, { latex: '\\lor' }, { latex: '\\implies' },
       { latex: '\\iff' }, { latex: '\\therefore' }, { latex: '\\because' }, { latex: '\\ldots' },
+    ],
+  },
+  {
+    id: 'relations',
+    label: 'Relations',
+    preview: '\\leq\\approx',
+    snippets: [
+      { latex: '\\leq' }, { latex: '\\geq' }, { latex: '\\neq' }, { latex: '\\approx' },
+      { latex: '\\equiv' }, { latex: '\\sim' }, { latex: '\\simeq' }, { latex: '\\cong' },
+      { latex: '\\propto' }, { latex: '\\ll' }, { latex: '\\gg' }, { latex: '\\prec' },
+      { latex: '\\succ' }, { latex: '\\mid' }, { latex: '\\parallel' }, { latex: '\\perp' },
+      { latex: '\\models' }, { latex: '\\vdash' }, { latex: '\\asymp' }, { latex: '\\doteq' },
+    ],
+  },
+  {
+    id: 'arrows',
+    label: 'Arrows',
+    preview: '\\to\\Rightarrow',
+    snippets: [
+      { latex: '\\to' }, { latex: '\\leftarrow' }, { latex: '\\leftrightarrow' }, { latex: '\\Rightarrow' },
+      { latex: '\\Leftarrow' }, { latex: '\\Leftrightarrow' }, { latex: '\\uparrow' }, { latex: '\\downarrow' },
+      { latex: '\\updownarrow' }, { latex: '\\mapsto' }, { latex: '\\longrightarrow' }, { latex: '\\longleftarrow' },
+      { latex: '\\hookrightarrow' }, { latex: '\\hookleftarrow' }, { latex: '\\nearrow' }, { latex: '\\searrow' },
+      { latex: '\\swarrow' }, { latex: '\\nwarrow' }, { latex: '\\rightharpoonup' }, { latex: '\\rightleftharpoons' },
     ],
   },
   {
@@ -184,9 +210,9 @@ const CATEGORIES: Category[] = [
   },
 ];
 
-function safeRender(tex: string, displayMode = false): string {
+export function safeRender(tex: string, displayMode = false): string {
   try {
-    return katex.renderToString(tex, {
+    return katex.renderToString(parseDelimited(tex)?.latex ?? tex, {
       displayMode,
       throwOnError: true,
       strict: 'ignore',
@@ -217,78 +243,21 @@ function saveFormula(formula: SavedFormula): void {
   try { localStorage.setItem(MINE_KEY, JSON.stringify(formulas.slice(0, 60))); } catch { /* storage disabled */ }
 }
 
-/**
- * Electron does not implement `window.prompt`, so the “Add to My Formula”
- * action uses this small modal instead.
- */
-function askFormulaName(defaultValue: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement('div');
-    overlay.className = 'overlay';
-    overlay.id = 'formula-name-prompt';
-    overlay.style.zIndex = '720';
-    overlay.innerHTML = `
-      <div class="dialog" style="width:min(360px,92vw)" role="dialog" aria-modal="true" aria-labelledby="formula-name-title">
-        <div class="dialog-head">
-          <h2 id="formula-name-title">Save formula</h2>
-        </div>
-        <div class="dialog-body">
-          <div class="field">
-            <label for="formula-name-input">Name</label>
-            <input id="formula-name-input" type="text" spellcheck="false" />
-          </div>
-          <p class="hint" style="margin-top:8px">Saved formulas appear in the “Mine” category.</p>
-        </div>
-        <div class="dialog-foot">
-          <span class="foot-spacer"></span>
-          <button class="btn secondary" type="button" data-prompt-cancel>Cancel</button>
-          <button class="btn primary" type="button" data-prompt-save>Save</button>
-        </div>
-      </div>`;
-    document.body.appendChild(overlay);
-
-    const input = overlay.querySelector<HTMLInputElement>('#formula-name-input');
-    if (!input) {
-      overlay.remove();
-      resolve(null);
-      return;
-    }
-    input.value = defaultValue;
-
-    const finish = (value: string | null): void => {
-      overlay.remove();
-      resolve(value);
-    };
-
-    overlay.querySelector('[data-prompt-cancel]')?.addEventListener('click', () => finish(null));
-    overlay.querySelector('[data-prompt-save]')?.addEventListener('click', () => finish(input.value.trim() || null));
-    overlay.addEventListener('mousedown', (event) => {
-      if (event.target === overlay) finish(null);
-    });
-    input.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        finish(input.value.trim() || null);
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        finish(null);
-      }
-    });
-    input.focus();
-    input.select();
-  });
-}
-
 function wrappedLatex(raw: string, block: boolean, environment: string | null): string {
-  const trimmed = raw.trim();
+  const source = raw.trim();
+  const pasted = parseDelimited(source);
+  // A pasted environment is already complete. Pasted `$…$` or `\[…\]` gives way
+  // to the chosen style, so delimiters are never nested.
+  if (pasted && source.startsWith('\\begin{')) return source;
+  const trimmed = pasted ? pasted.body.trim() : source;
   if (!trimmed) return '';
-  if (environment) {
-    if (environment === 'display') return `\\[\n${trimmed}\n\\]`;
-    return `\\begin{${environment}}\n${trimmed}\n\\end{${environment}}`;
+  let latex = trimmed;
+  if (environment && environment !== 'display') {
+    latex = `\\begin{${environment}}\n${trimmed}\n\\end{${environment}}`;
+    // These are only parts of a formula; the others are complete ones.
+    if (!['cases', 'pmatrix', 'bmatrix'].includes(environment)) return latex;
   }
-  return block ? `\\[\n${trimmed}\n\\]` : `$${trimmed}$`;
+  return block || environment === 'display' ? `\\[\n${latex}\n\\]` : `$${latex}$`;
 }
 
 // ── Formula editor ───────────────────────────────────────────────────────────
@@ -385,9 +354,12 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
       errorBox.textContent = '';
       return;
     }
+    // Preview what Insert will write, so the chosen environment counts too.
+    const source = finalLatex();
+    const formula = parseDelimited(source);
     try {
-      const html = katex.renderToString(raw, {
-        displayMode: styleBlock,
+      const html = katex.renderToString(formula?.latex ?? (source.startsWith('\\begin{') ? source : raw), {
+        displayMode: formula?.display ?? true,
         throwOnError: true,
         strict: 'ignore',
         trust: false,
@@ -528,7 +500,7 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     // The nested save-name prompt owns keyboard input while it is open.
-    if (document.getElementById('formula-name-prompt')) return;
+    if (document.getElementById('name-prompt')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -576,7 +548,12 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
   overlay.querySelector('[data-formula-action="save"]')?.addEventListener('click', () => {
     const raw = textarea.value.trim();
     if (!raw) { textarea.focus(); return; }
-    void askFormulaName('My formula').then((name) => {
+    void askName({
+      title: 'Save formula',
+      hint: 'Saved formulas appear in the “Mine” category.',
+      confirm: 'Save',
+      value: 'My formula',
+    }).then((name) => {
       if (!name) return;
       const trimmed = name.trim().slice(0, 80);
       saveFormula({ name: trimmed, latex: raw });
@@ -598,36 +575,6 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
 }
 
 // ── Formula viewer ───────────────────────────────────────────────────────────
-
-interface ExtractedFormula {
-  latex: string;
-  display: boolean;
-}
-
-export function extractFormula(selection: string): ExtractedFormula | null {
-  let text = selection.trim();
-  if (!text) return null;
-
-  let match = /^\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|displaymath)\}([\s\S]*)\\end\{\1\}$/.exec(text);
-  if (match) return { latex: match[2].trim(), display: true };
-
-  if (/^\$\$[\s\S]*\$\$$/.test(text)) return { latex: text.slice(2, -2).trim(), display: true };
-  if (/^\\\[[\s\S]*\\\]$/.test(text)) return { latex: text.slice(2, -2).trim(), display: true };
-  if (/^\$[\s\S]*\$$/.test(text)) return { latex: text.slice(1, -1).trim(), display: false };
-  if (/^\\\([\s\S]*\\\)$/.test(text)) return { latex: text.slice(2, -2).trim(), display: false };
-
-  // Inline math inside a larger selection: preview the first math group.
-  match = /\\\[([\s\S]*?)\\\]/.exec(text);
-  if (match) return { latex: match[1].trim(), display: true };
-  match = /\$([^$]+)\$/.exec(text);
-  if (match) return { latex: match[1].trim(), display: false };
-  match = /\\\(([\s\S]*?)\\\)/.exec(text);
-  if (match) return { latex: match[1].trim(), display: false };
-
-  // Raw LaTeX selection (no delimiters).
-  if (/\\[a-zA-Z]+|\^|_|\{|\}/.test(text)) return { latex: text, display: false };
-  return null;
-}
 
 let viewerElement: HTMLElement | null = null;
 
@@ -675,11 +622,10 @@ export function showFormulaHover(latex: string, display: boolean, clientX: numbe
   popover.style.top = `${Math.max(8, top)}px`;
 }
 
-export function openFormulaViewer(selection: string, anchor: HTMLElement | null): void {
+export function openFormulaViewer(formula: Formula | null, anchor: HTMLElement | null): void {
   closeFormulaViewer();
-  const formula = extractFormula(selection);
   if (!formula) {
-    toast('Select some LaTeX math in the editor first.', 'error');
+    toast('Select a formula, or put the cursor inside one, first.', 'error');
     return;
   }
 

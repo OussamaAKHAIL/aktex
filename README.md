@@ -27,24 +27,52 @@ No internet required. No subscription. Just write and compile.
 
 ## Features
 
-- **Resizable split-pane UI** — project tree + outline, CodeMirror 6 editor, and a pdf.js PDF viewer with draggable splitters
-- **Automatic compiler detection** — finds MiKTeX or TeX Live on startup; guides you to install one if none is found
-- **One-click compile** — press `Ctrl+Enter` or click Compile; streams stdout/stderr to a collapsible live Log panel
-- **Bibliography support** — auto-detects `.bib` files and runs BibTeX / Biber as needed
-- **High-resolution PDF viewer** — crisp DPR-aware rendering, lazy page loading, smooth fit-width / fit-page, and zoom by buttons, `Ctrl + wheel`, pinch, or keyboard
-- **Two-click SyncTeX** — select code and press **To PDF** to jump and highlight the selection; click the PDF once and press **To code** (or double-click) to jump back
-- **Visual line wrapping** — long code lines wrap to the widget width without inserting hard newlines
-- **Outline widget** — live section navigation under the project tree
-- **LaTeX tools** — offline KaTeX formula editor and viewer, plus an image inserter that copies files into `figures/` and builds `figure` environments
-- **LaTeX autocomplete** — powered by a custom CodeMirror 6 language extension
-- **Project file tree** — browse, create, rename, and delete files from the sidebar
-- **ZIP import / export** — export your project as an Overleaf-compatible `.zip`, or import one directly
-- **Autosave** — never lose a line of work
-- **Dark theme** — a carefully tuned dark palette, supplied icon set, and a fading launch splash
+**Write**
+
+- **Homepage** — starts with your projects, newest first, and can create a new one; click the AKTeX logo to return to it
+- **Multi-file tabs** — open `main.tex` and your chapters side by side, with autosave as you type
+- **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename and delete from the right-click menu
+- **Outline** — live section navigation that follows `\input` and `\include`
+- **Editor** — CodeMirror 6 with LaTeX highlighting, autocomplete, and visual line wrapping that never changes your source
+- **Safe with other programs** — files changed by Git or OneDrive are reloaded, and AKTeX asks before replacing someone else's changes
+
+**Insert**
+
+- **Table generator** — fill in a grid, choose lines and alignment
+- **Plot generator** — functions of x, or lines, points and bars from data typed or pasted from Excel
+- **Code boxes** — 20 languages, with line numbers, frame and your own colors
+- **Styles and colors** — bold, italic, size, text color and highlight, in text and in formulas
+- **Symbol picker** — Greek letters, operators, relations, arrows and sets
+- **Formula editor and viewer** — offline KaTeX preview, also when you hover over a formula
+- **Images** — copied into `figures/` and wrapped in a `figure` environment
+- **Packages load themselves** — a missing `\usepackage` line is added to your main file automatically
+
+**Compile and read**
+
+- **One-click compile** — press `Ctrl+Enter` or click Compile, with a live log; BibTeX and Biber run when needed
+- **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings
+- **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
+- **Two-click SyncTeX** — select code and press **To PDF** to jump and highlight; click the PDF once and press **To code** (or double-click) to jump back
+
+**And also**
+
+- **ZIP import / export** — Overleaf-compatible
+- **Resizable panes** and a dark theme inspired by the AKTeX logo
+- **About AKTeX** — version, details for a bug report, and all licenses, at the bottom of Settings
 
 ---
 
-## Getting Started
+## Installing
+
+Run `AKTeX-<version>-x64.exe` and follow the steps. You also need a local LaTeX
+distribution: [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org).
+
+The installer is not signed yet, so Windows SmartScreen may warn you. Choose
+**More info**, then **Run anyway**, if you got the file from this repository.
+
+---
+
+## Getting Started for Developers
 
 ### Prerequisites
 
@@ -85,7 +113,8 @@ npm run build
 npm run dist
 ```
 
-The packaged installer is written to `release/AKTeX-<version>-x64.exe`.
+The packaged installer is written to `release/AKTeX-<version>-x64.exe`. The build
+also collects the license texts shown in Settings, from `package-lock.json`.
 
 ### Installer troubleshooting
 
@@ -124,12 +153,13 @@ aktex/
 │   ├── main/               # Electron main process (Node.js)
 │   │   ├── index.ts        # App entry & window creation
 │   │   ├── compiler.ts     # Compiler detection & pdflatex / biber runner
+│   │   ├── settings.ts     # Chosen compiler and project list
 │   │   └── synctex.ts      # SyncTeX bidirectional sync
 │   ├── renderer/           # Renderer process (browser context)
 │   │   ├── index.html      # Shell, theme, splash and dialogs
-│   │   ├── editor/         # CodeMirror 6 setup, wrapping, LaTeX support
+│   │   ├── editor/         # CodeMirror 6 setup, LaTeX support, formulas, packages
 │   │   ├── pdf/            # pdf.js viewer (zoom, lazy render, highlights)
-│   │   └── ui/             # Icons, layout splitters, outline, tools, log panel
+│   │   └── ui/             # Homepage, project tree, outline, generators, Settings
 │   └── preload/
 │       └── preload.ts      # Secure contextBridge IPC layer
 ├── assets/                 # App icons, logos, supplied icon sprite
@@ -165,7 +195,24 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] End-to-end smoke test suite
 - [x] Reliable `npm run dev` launch (clears `ELECTRON_RUN_AS_NODE`)
 - [x] Installer force-closes running copies and recovers locked uninstaller files
+- [x] Homepage, new projects, folders in the project tree
+- [x] Settings: compiler choice and About AKTeX
+- [x] Table, plot and code box generators, symbol picker, styles and colors
+- [x] LaTeX packages added automatically
+- [ ] Reference insertion, more settings (font size, theme)
 - [ ] Code signing for Windows distribution
+
+---
+
+## Known Limitations
+
+- Text typed in the last half second before closing AKTeX may not be saved. Press `Ctrl + S` first.
+- Renaming a file does not update the `\input` lines that use its old name.
+- Formula previews do not know your own `\newcommand` shortcuts.
+- Windows x64 only, and compiling uses `pdflatex`.
+
+Found something else? Use **Report a problem** at the bottom of Settings, or open an
+[issue](https://github.com/OussamaAKHAIL/aktex/issues/new).
 
 ---
 
