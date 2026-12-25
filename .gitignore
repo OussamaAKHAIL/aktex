@@ -1,6 +1,13 @@
 node_modules/
 dist/
 release/
+
+# Local-only agent instructions (kept on disk, not committed)
+AGENTS.md
+CLAUDE.md
+agent.md
+claude.md
+.claude/
 .npm-cache/
 .aktex-dev-data/
 .tmp-*/

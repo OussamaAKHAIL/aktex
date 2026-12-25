@@ -1,10 +1,12 @@
 // AKTeX — Electron main process and local project IPC.
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import archiver = require('archiver');
 import unzipper from 'unzipper';
-import { compile, detectCompiler, LogType, stopCompilation } from './compiler';
+import { canExecute, compile, compilerName, compilerVersion, detectCompiler, LogType, stopCompilation } from './compiler';
+import { getSettings, KnownProject, loadSettings, rememberProject, updateSettings } from './settings';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
 
 interface FileNode {
@@ -20,9 +22,48 @@ interface ProjectPayload {
   mainFile: string | null;
 }
 
+type CreateResult = { path: string } | { error: string };
+
+/** Goes into public bug reports, so it never holds a path, a file name or a user name. */
+interface AboutDetails {
+  version: string;
+  windows: string;
+  compiler: string;
+}
+
+const ISSUES_URL = 'https://github.com/OussamaAKHAIL/aktex/issues/new';
+
+interface CompilerStatus {
+  available: boolean;
+  label: string;
+  directory: string | null;
+  /** The folder chosen in Settings, even when it could not be used. */
+  chosen: string | null;
+  warning: string | null;
+}
+
+/** Has a heading because LaTeX makes no PDF from an empty document. */
+const NEW_DOCUMENT = `\\documentclass{article}
+
+\\begin{document}
+
+\\section{Introduction}
+
+\\end{document}
+`;
+
+/** Never listed in the project tree. */
+const HIDDEN_ENTRIES = ['node_modules', '.git', 'dist', 'release'];
+
 let mainWindow: BrowserWindow | null = null;
 let currentProject: string | null = null;
 let compilerDirectory: string | null = null;
+/** Settles when the search is over, so nothing reports "not found" too early. */
+let compilerReady: Promise<void> = Promise.resolve();
+let compileStopped = false;
+let isSearching = false;
+/** Why AKTeX uses another compiler than expected, or null. */
+let compilerWarning: string | null = null;
 
 function argumentValue(prefix: string): string | null {
   const entry = process.argv.find((argument) => argument.startsWith(`${prefix}=`));
@@ -38,7 +79,7 @@ function getWindow(): BrowserWindow | null {
 async function readTree(directory: string): Promise<FileNode[]> {
   const entries = await fs.promises.readdir(directory, { withFileTypes: true });
   const visible = entries
-    .filter((entry) => !['node_modules', '.git', 'dist', 'release'].includes(entry.name))
+    .filter((entry) => !HIDDEN_ENTRIES.includes(entry.name))
     .sort((left, right) => Number(right.isDirectory()) - Number(left.isDirectory()) || left.name.localeCompare(right.name));
   return Promise.all(visible.map(async (entry): Promise<FileNode> => {
     const entryPath = path.join(directory, entry.name);
@@ -51,19 +92,56 @@ async function readTree(directory: string): Promise<FileNode[]> {
 async function projectPayload(projectPath: string): Promise<ProjectPayload> {
   const files = await readTree(projectPath);
   const preferred = path.join(projectPath, 'main.tex');
-  const firstTex = await findFirstTex(files);
-  return { path: projectPath, files, mainFile: fs.existsSync(preferred) ? preferred : firstTex };
+  return { path: projectPath, files, mainFile: fs.existsSync(preferred) ? preferred : await findMainTex(files) };
 }
 
-async function findFirstTex(nodes: FileNode[]): Promise<string | null> {
-  for (const node of nodes) {
-    if (node.isDirectory && node.children) {
-      const nested = await findFirstTex(node.children);
-      if (nested) return nested;
-    }
-    if (!node.isDirectory && node.name.toLowerCase().endsWith('.tex')) return node.path;
+/** Every .tex file, the ones nearest the project folder first. */
+function texFiles(nodes: FileNode[]): string[] {
+  const here = nodes.filter((node) => !node.isDirectory && node.name.toLowerCase().endsWith('.tex'));
+  return [...here.map((node) => node.path), ...nodes.flatMap((node) => texFiles(node.children ?? []))];
+}
+
+/**
+ * The document to compile when there is no main.tex: the first file with a
+ * \begin{document}, else with a \documentclass (which can also sit in an
+ * included preamble). Without these checks, adding a chapter could replace it.
+ */
+async function findMainTex(nodes: FileNode[]): Promise<string | null> {
+  const candidates = texFiles(nodes);
+  let withClass: string | null = null;
+  for (const file of candidates) {
+    // An unreadable file cannot be the main document; opening it reports why.
+    const source = await fs.promises.readFile(file, 'utf8').catch(() => '');
+    if (/^[^%\n]*\\begin\s*\{document\}/m.test(source)) return file;
+    if (/^[^%\n]*\\documentclass/m.test(source)) withClass ??= file;
   }
+  return withClass ?? candidates[0] ?? null;
+}
+
+/** Why Windows or the project tree cannot take this name, or null when it is fine. */
+function nameProblem(name: string): string | null {
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(name)) return 'A name cannot contain < > : " / \\ | ? or *.';
+  if (!name.trim() || /[. ]$/.test(name)) return 'A name cannot be empty, or end with a dot or a space.';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return `Windows reserves the name “${name}”.`;
+  if (HIDDEN_ENTRIES.includes(name)) return `AKTeX does not show “${name}” in the project, so choose another name.`;
   return null;
+}
+
+async function createEntry(
+  directory: string,
+  name: string,
+  create: (target: string) => Promise<void>,
+): Promise<CreateResult> {
+  const problem = nameProblem(name);
+  if (problem) return { error: problem };
+  const target = path.join(directory, name);
+  try {
+    await create(target);
+    return { path: target };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return { error: `“${name}” already exists in this folder.` };
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function createWindow(): void {
@@ -227,11 +305,91 @@ function createWindow(): void {
   }
 }
 
-function reportCompilerStatus(directory: string | null): void {
-  getWindow()?.webContents.send('compiler:status', {
-    available: Boolean(directory),
-    label: directory ? `Ready · ${path.basename(directory)} · pdflatex` : 'LaTeX compiler not found',
+function compilerStatus(): CompilerStatus {
+  return {
+    available: Boolean(compilerDirectory),
+    label: compilerDirectory ? `Ready · ${path.basename(compilerDirectory)} · pdflatex` : 'LaTeX compiler not found',
+    directory: compilerDirectory,
+    chosen: getSettings().compilerDir,
+    warning: compilerWarning,
+  };
+}
+
+function reportCompilerStatus(): void {
+  getWindow()?.webContents.send('compiler:status', compilerStatus());
+}
+
+/** Use the compiler chosen in Settings while it still runs, else find one. */
+async function findCompiler(): Promise<void> {
+  isSearching = true;
+  const { compilerDir } = getSettings();
+  const chosenRuns = compilerDir !== null && await canExecute(compilerDir);
+  const found = chosenRuns ? { directory: compilerDir, passedOver: [] } : await detectCompiler();
+  compilerDirectory = found.directory;
+  isSearching = false;
+
+  const used = found.directory && compilerName(found.directory);
+  const problem = compilerDir && found.directory !== compilerDir
+    ? `The compiler you chose (${compilerDir}) could not run`
+    : found.passedOver.map(compilerName).filter((name) => name !== used).map((name) => `${name} did not answer`)[0];
+  compilerWarning = problem ? `${problem}${used ? `, so AKTeX is using ${used}` : ''}.` : null;
+  reportCompilerStatus();
+}
+
+function aboutDetails(): AboutDetails {
+  let compiler = 'not found';
+  if (isSearching) compiler = 'still being searched';
+  else if (compilerDirectory) compiler = compilerVersion(compilerDirectory) ?? 'found, but it did not answer';
+  return { version: app.getVersion(), windows: `${os.version()} (${os.release()})`, compiler };
+}
+
+/** Let the user pick pdflatex.exe. Returns why it was refused, or null. */
+async function chooseCompiler(): Promise<string | null> {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose pdflatex.exe',
+    defaultPath: compilerDirectory ?? undefined,
+    properties: ['openFile'],
+    filters: [{ name: 'pdflatex', extensions: ['exe'] }],
   });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const directory = path.dirname(result.filePaths[0]);
+  if (!await canExecute(directory)) return `AKTeX could not run pdflatex.exe from ${directory}.`;
+  await saved(updateSettings(() => ({ compilerDir: directory })));
+  compilerReady = findCompiler();
+  await compilerReady;
+  return null;
+}
+
+/** A settings file that cannot be written must not stop what the user is doing. */
+async function saved(write: Promise<void>): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    sendCompileLog(`Could not save your settings: ${error instanceof Error ? error.message : String(error)}`, 'error');
+  }
+}
+
+async function prefersOutsideVersion(filePath: string): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'File changed outside AKTeX',
+    message: `“${path.basename(filePath)}” was changed by another program while you were editing it.`,
+    detail: 'Load that version to lose only what you typed since AKTeX last saved, or keep yours to replace the other program’s changes.',
+    buttons: ['Load the other version', 'Keep my version'],
+    defaultId: 0, // also for Enter and Escape: it loses the least
+    cancelId: 0,
+    noLink: true,
+  };
+  const window = getWindow();
+  const answer = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+  return answer.response === 0;
+}
+
+async function openProject(directory: string): Promise<ProjectPayload> {
+  const payload = await projectPayload(directory);
+  currentProject = directory;
+  await saved(rememberProject(directory));
+  return payload;
 }
 
 function sendCompileLog(line: string, type: LogType): void {
@@ -239,13 +397,25 @@ function sendCompileLog(line: string, type: LogType): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('compiler:status-get', (): { available: boolean; label: string } => ({
-    available: Boolean(compilerDirectory),
-    label: compilerDirectory ? `Ready · ${path.basename(compilerDirectory)} · pdflatex` : 'LaTeX compiler not found',
-  }));
-  ipcMain.on('compile:start', (_event, data: { mainFile: string }) => {
+  ipcMain.handle('compiler:status-get', async (): Promise<CompilerStatus> => {
+    await compilerReady;
+    return compilerStatus();
+  });
+  ipcMain.handle('compiler:choose', chooseCompiler);
+  ipcMain.handle('compiler:detect', async (): Promise<void> => {
+    await saved(updateSettings(() => ({ compilerDir: null })));
+    compilerReady = findCompiler();
+    await compilerReady;
+  });
+  ipcMain.on('compile:start', async (_event, data: { mainFile: string }) => {
+    compileStopped = false;
+    await compilerReady;
+    if (compileStopped) {
+      getWindow()?.webContents.send('compile:done', { pdfPath: null, success: false });
+      return;
+    }
     if (!compilerDirectory) {
-      sendCompileLog('No LaTeX compiler was found. Install MiKTeX or TeX Live to compile this project.', 'error');
+      sendCompileLog('No LaTeX compiler was found. Choose it in Settings (the gear button), or install MiKTeX or TeX Live.', 'error');
       getWindow()?.webContents.send('compile:done', { pdfPath: null, success: false });
       return;
     }
@@ -255,24 +425,40 @@ function registerIpc(): void {
       onLog: sendCompileLog,
       onCompilerSwitched: (newDir) => {
         compilerDirectory = newDir;
-        reportCompilerStatus(newDir);
+        reportCompilerStatus();
       },
       onDone: (pdfPath, success) => getWindow()?.webContents.send('compile:done', { pdfPath, success }),
     });
   });
   ipcMain.on('compile:stop', () => {
+    compileStopped = true;
     stopCompilation();
     sendCompileLog('Compilation stopped.', 'warning');
   });
 
-  ipcMain.handle('project:open', async (): Promise<ProjectPayload | null> => {
+  ipcMain.handle('project:open', async (_event, directory?: string): Promise<ProjectPayload | null> => {
+    if (directory) return openProject(directory);
     const result = await dialog.showOpenDialog({ title: 'Open LaTeX project', properties: ['openDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
-    currentProject = result.filePaths[0];
-    return projectPayload(currentProject);
+    return openProject(result.filePaths[0]);
+  });
+  ipcMain.handle('project:create', async (_event, name: string): Promise<CreateResult | null> => {
+    const problem = nameProblem(name);
+    if (problem) return { error: problem };
+    const result = await dialog.showOpenDialog({ title: `Choose where to create “${name}”`, properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return createEntry(result.filePaths[0], name, async (target) => {
+      await fs.promises.mkdir(target);
+      await fs.promises.writeFile(path.join(target, 'main.tex'), NEW_DOCUMENT, 'utf8');
+    });
+  });
+  ipcMain.handle('projects:list', (): KnownProject[] => getSettings().projects);
+  ipcMain.handle('projects:remove', async (_event, directory: string): Promise<KnownProject[]> => {
+    await saved(updateSettings(({ projects }) => ({ projects: projects.filter((known) => known.path !== directory) })));
+    return getSettings().projects;
   });
   ipcMain.handle('project:refresh', async (): Promise<ProjectPayload | null> => currentProject ? projectPayload(currentProject) : null);
-  ipcMain.handle('project:current', async (): Promise<ProjectPayload | null> => currentProject ? projectPayload(currentProject) : null);
+  ipcMain.handle('project:current', async (): Promise<ProjectPayload | null> => currentProject ? openProject(currentProject) : null);
 
   ipcMain.handle('file:read', async (_event, filePath: string): Promise<string> => fs.promises.readFile(filePath, 'utf8'));
   ipcMain.handle('file:open', async (_event, data: { path: string } | string): Promise<string> => {
@@ -283,21 +469,32 @@ function registerIpc(): void {
     const buffer = await fs.promises.readFile(filePath);
     return new Uint8Array(buffer);
   });
-  ipcMain.handle('file:save', async (_event, data: { path: string; content: string }): Promise<void> => {
+  // `known` is the text AKTeX last saw on disk. When another program changed it
+  // and the user prefers that version, nothing is written and it is returned.
+  ipcMain.handle('file:save', async (_event, data: { path: string; content: string; known: string }): Promise<string | null> => {
+    const current = await fs.promises.readFile(data.path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return data.known; // deleted: write it again
+      throw error; // unreadable is not the same as unchanged
+    });
+    if (current !== data.known && current !== data.content && await prefersOutsideVersion(data.path)) return current;
     await fs.promises.writeFile(data.path, data.content, 'utf8');
+    return null;
   });
-  ipcMain.handle('file:create', async (_event, directory: string): Promise<string | null> => {
-    const result = await dialog.showSaveDialog({ title: 'New file', defaultPath: path.join(directory, 'untitled.tex'), filters: [{ name: 'LaTeX', extensions: ['tex'] }, { name: 'All files', extensions: ['*'] }] });
-    if (result.canceled || !result.filePath) return null;
-    await fs.promises.writeFile(result.filePath, '', { flag: 'wx' });
-    return result.filePath;
+  ipcMain.handle('file:create', (_event, data: { directory: string; name: string }): Promise<CreateResult> => {
+    // “chapter1.2” still needs .tex; a final dot is left for nameProblem to refuse.
+    const name = /\.([a-z][a-z0-9]*)?$/i.test(data.name) ? data.name : `${data.name}.tex`;
+    return createEntry(data.directory, name, (target) => fs.promises.writeFile(target, '', { flag: 'wx' }));
   });
-  ipcMain.handle('file:rename', async (_event, filePath: string): Promise<string | null> => {
-    const result = await dialog.showSaveDialog({ title: 'Rename file', defaultPath: filePath });
-    if (result.canceled || !result.filePath || result.filePath === filePath) return null;
-    await fs.promises.rename(filePath, result.filePath);
-    return result.filePath;
-  });
+  ipcMain.handle('folder:create', (_event, data: { directory: string; name: string }): Promise<CreateResult> =>
+    createEntry(data.directory, data.name, (target) => fs.promises.mkdir(target)));
+  ipcMain.handle('file:rename', (_event, data: { path: string; name: string }): Promise<CreateResult> =>
+    createEntry(path.dirname(data.path), data.name, async (target) => {
+      // rename() replaces an existing file without asking. Changing only capitals is fine.
+      if (target.toLowerCase() !== data.path.toLowerCase() && fs.existsSync(target)) {
+        throw Object.assign(new Error('Already exists'), { code: 'EEXIST' });
+      }
+      await fs.promises.rename(data.path, target);
+    }));
   ipcMain.handle('file:delete', async (_event, filePath: string): Promise<boolean> => {
     const result = await dialog.showMessageBox({ type: 'warning', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Delete file', message: `Delete ${path.basename(filePath)}?`, detail: 'This cannot be undone.' });
     if (result.response !== 0) return false;
@@ -377,11 +574,11 @@ function registerIpc(): void {
     const target = path.join(destination.filePaths[0], path.basename(zip.filePaths[0], '.zip'));
     await fs.promises.mkdir(target, { recursive: true });
     await fs.createReadStream(zip.filePaths[0]).pipe(unzipper.Extract({ path: target })).promise();
-    currentProject = target;
-    return projectPayload(target);
+    return openProject(target);
   });
 
   ipcMain.on('synctex:toPdf', (_event, data: {
+    pdfPath: string;
     file: string;
     startLine: number;
     startCh: number;
@@ -389,11 +586,6 @@ function registerIpc(): void {
     endCh: number;
   }) => {
     if (!compilerDirectory) return;
-    const sibling = data.file.replace(/\.tex$/i, '.pdf');
-    const projectPdf = currentProject ? path.join(currentProject, 'main.pdf') : null;
-    const pdfFile = projectPdf && fs.existsSync(projectPdf)
-      ? projectPdf
-      : (fs.existsSync(sibling) ? sibling : projectPdf ?? sibling);
     void viewRangeInPdf(
       compilerDirectory,
       data.file,
@@ -401,7 +593,7 @@ function registerIpc(): void {
       data.startCh,
       data.endLine,
       data.endCh,
-      pdfFile,
+      data.pdfPath,
     ).then((result) => {
       if (result) {
         getWindow()?.webContents.send('synctex:pdfPosition', result);
@@ -421,6 +613,10 @@ function registerIpc(): void {
       });
     });
   });
+  ipcMain.handle('about:details', aboutDetails);
+  ipcMain.handle('about:license', (_event, name: 'aktex' | 'packages'): Promise<string> =>
+    fs.promises.readFile(path.join(__dirname, '../renderer', name === 'aktex' ? 'LICENSE.txt' : 'licenses.txt'), 'utf8'));
+  ipcMain.handle('about:report', (): Promise<void> => shell.openExternal(ISSUES_URL));
   ipcMain.on('compiler:install-help', () => { void shell.openExternal('https://miktex.org'); });
   ipcMain.on('window:close', () => mainWindow?.close());
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
@@ -464,7 +660,7 @@ async function runSmokeTest(): Promise<void> {
 
   console.log('[SMOKE TEST] Test project created at:', testDir);
 
-  const compiler = await detectCompiler();
+  const { directory: compiler } = await detectCompiler();
   if (!compiler) {
     throw new Error('LaTeX compiler was not detected.');
   }
@@ -528,6 +724,21 @@ async function runSmokeTest(): Promise<void> {
   }
   console.log('[SMOKE TEST] ZIP import/extract verified.');
 
+  const settingsFile = path.join(testDir, 'settings.json');
+  await loadSettings(settingsFile);
+  await updateSettings(() => ({ compilerDir: compiler }));
+  for (const project of ['C:\\One', 'C:\\Two', 'c:\\one']) await rememberProject(project);
+  await loadSettings(settingsFile);
+  const kept = getSettings();
+  if (kept.compilerDir !== compiler || kept.projects.map((project) => project.path).join() !== 'c:\\one,C:\\Two'
+    || kept.projects.some((project) => Date.now() - project.opened > 60_000)) {
+    throw new Error('Settings were not kept: ' + JSON.stringify(getSettings()));
+  }
+  await fs.promises.writeFile(settingsFile, '{"projects": [1, "C:\\\\Ok"');
+  await loadSettings(settingsFile);
+  if (getSettings().projects.length !== 0) throw new Error('A damaged settings file was not ignored.');
+  console.log('[SMOKE TEST] Settings are kept, and a damaged file is ignored.');
+
   const testWin = new BrowserWindow({
     show: false,
     webPreferences: {
@@ -554,13 +765,51 @@ async function runSmokeTest(): Promise<void> {
       hasOutline: Boolean(document.getElementById('outline-content')),
       hasSplash: Boolean(document.getElementById('splash')),
       hasToolbar: Boolean(document.getElementById('toolbar')),
+      hasHome: Boolean(document.getElementById('home')),
       title: document.title,
     })
   `);
+  const inserted: string = await testWin.webContents.executeJavaScript(`
+    (() => {
+      document.getElementById('btn-table').click();
+      const cell = document.querySelector('.table-grid input');
+      cell.value = 'R&D_1 < 50% $x_1$';
+      cell.dispatchEvent(new Event('input'));
+      document.querySelector('[data-insert]').click();
+      document.getElementById('btn-symbols').click();
+      document.querySelector('#symbol-picker .snippet-btn').click();
+      document.getElementById('btn-plot').click();
+      document.getElementById('plot-text').value = '2x sin(x)';
+      document.querySelector('[data-insert]').click();
+      document.getElementById('btn-code').click();
+      document.getElementById('code-text').value = 'été = 1';
+      document.querySelector('[data-insert]').click();
+      document.getElementById('btn-style').click();
+      document.querySelector('#style-panel .snippet-btn').click();
+      return window.__aktexEditorView.state.doc.toString();
+    })()
+  `);
+  const about: { details: AboutDetails; aktex: string; packages: string } = await testWin.webContents.executeJavaScript(`
+    (async () => ({
+      details: await window.aktext.aboutDetails(),
+      aktex: await window.aktext.readLicense('aktex'),
+      packages: await window.aktext.readLicense('packages'),
+    }))()
+  `);
   testWin.destroy();
+  if (about.details.version !== app.getVersion() || !about.aktex.startsWith('MIT License')
+    || !['electron 3', 'katex 0', 'pdfjs-dist 4', 'LICENSES.chromium.html'].every((part) => about.packages.includes(part))) {
+    throw new Error('The About section is incomplete: ' + JSON.stringify({ ...about, packages: about.packages.slice(0, 200) }));
+  }
+  if (!inserted.includes('\\textbf{R\\&D\\_1 $<$ 50\\% $x_1$} &') || !inserted.includes('$\\alpha$')) {
+    throw new Error('The table generator or symbol picker inserted the wrong LaTeX: ' + inserted);
+  }
+  if (!inserted.includes('{2*x*sin(x)};') || !inserted.includes("{é}{{\\'{e}}}1") || !inserted.includes('\\textbf{}')) {
+    throw new Error('The plot, code or style tool inserted the wrong LaTeX: ' + inserted);
+  }
 
   if (!windowState.hasAktext || !windowState.hasEditor || !windowState.hasPdfPane
-    || !windowState.hasCodeToolbar || !windowState.hasOutline || !windowState.hasToolbar) {
+    || !windowState.hasCodeToolbar || !windowState.hasOutline || !windowState.hasToolbar || !windowState.hasHome) {
     throw new Error('Renderer UI failed to mount properly: ' + JSON.stringify(windowState));
   }
   if (rendererErrors.length > 0) {
@@ -594,12 +843,17 @@ app.whenReady().then(async () => {
     return;
   }
 
+  await loadSettings(path.join(app.getPath('userData'), 'settings.json'));
+  compilerReady = findCompiler();
   createWindow();
-  compilerDirectory = await detectCompiler();
-  reportCompilerStatus(compilerDirectory);
+  await compilerReady;
   if (!compilerDirectory && !argumentValue('--screenshot')) {
-    const response = await dialog.showMessageBox({ type: 'info', title: 'LaTeX compiler not found', message: 'AKTeX could not find pdflatex.', detail: 'Install MiKTeX or TeX Live, then restart AKTeX. You can still edit projects offline.', buttons: ['Get MiKTeX', 'Continue'], defaultId: 1, cancelId: 1 });
-    if (response.response === 0) void shell.openExternal('https://miktex.org');
+    const response = await dialog.showMessageBox({ type: 'info', title: 'LaTeX compiler not found', message: 'AKTeX could not find pdflatex.', detail: 'If LaTeX is installed, choose pdflatex.exe yourself. If not, install MiKTeX or TeX Live. You can do both later in Settings, and still edit projects now.', buttons: ['Choose pdflatex.exe…', 'Get MiKTeX', 'Continue'], defaultId: 2, cancelId: 2 });
+    if (response.response === 0) {
+      const problem = await chooseCompiler();
+      if (problem) dialog.showErrorBox('LaTeX compiler not found', problem);
+    }
+    if (response.response === 1) void shell.openExternal('https://miktex.org');
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
