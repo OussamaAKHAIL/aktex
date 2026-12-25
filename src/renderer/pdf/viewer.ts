@@ -13,6 +13,7 @@
 
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { DRAG_THRESHOLD, initTextSelection } from './text-selection';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', window.location.href).toString();
 
@@ -414,6 +415,8 @@ function attachListeners(): void {
     });
   }, { passive: true });
 
+  initTextSelection(container);
+
   // Delegated click / double-click on pages (including the text layer).
   let downPoint: { x: number; y: number } | null = null;
   container.addEventListener('mousedown', (event) => {
@@ -433,7 +436,7 @@ function attachListeners(): void {
       ? Math.hypot(event.clientX - downPoint.x, event.clientY - downPoint.y)
       : 0;
     downPoint = null;
-    if (movement > 5) return;
+    if (movement > DRAG_THRESHOLD) return;
     const selection = window.getSelection();
     if (selection && selection.toString().length > 0) return;
 
@@ -521,10 +524,20 @@ function positionFromEvent(wrapper: HTMLElement, event: MouseEvent): { page: num
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
+/** Back to the empty preview, for a newly opened project. */
+export function closePdf(): void {
+  loadEpoch += 1;
+  void currentDocument?.destroy();
+  currentDocument = null;
+  baseSizes = [];
+  clearPages();
+  setEmptyVisible(true);
+}
+
 export async function loadPdf(pdfPath: string): Promise<PdfViewState> {
-  const data = await window.aktext.readBinaryFile(pdfPath);
   loadEpoch += 1;
   const epoch = loadEpoch;
+  const data = await window.aktext.readBinaryFile(pdfPath);
   const loadingTask = pdfjsLib.getDocument({ data });
   const nextDocument = await loadingTask.promise;
   if (epoch !== loadEpoch) {

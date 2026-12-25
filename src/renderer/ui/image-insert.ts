@@ -9,7 +9,6 @@ import { toast } from './toast';
 export interface ImageInsertOptions {
   projectPath: string | null;
   onInsert: (latex: string) => void;
-  hasGraphicx: () => boolean;
 }
 
 function mimeFor(name: string): string {
@@ -32,7 +31,7 @@ function normalizeWidth(raw: string): string {
   return value;
 }
 
-function sanitizeLabel(raw: string): string {
+export function sanitizeLabel(raw: string): string {
   return raw.trim().replace(/\s+/g, '-').replace(/[^a-zA-Z0-9:_-]/g, '');
 }
 
@@ -63,10 +62,6 @@ export function openImageInserter(options: ImageInsertOptions): void {
           <button class="btn secondary" type="button" data-image-action="choose">Browse…</button>
         </div>
         <div class="image-meta" id="image-meta"></div>
-        <div class="warning-badge" id="graphicx-warning" hidden>
-          <svg class="ak-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-warning"></use></svg>
-          <span>graphicx was not detected in the open document. Add <code>\\usepackage{graphicx}</code> to the preamble.</span>
-        </div>
         <div class="field-row" style="margin-top:14px">
           <div class="field" style="max-width:180px">
             <label for="image-width">Width</label>
@@ -111,7 +106,6 @@ export function openImageInserter(options: ImageInsertOptions): void {
 
   const drop = overlay.querySelector<HTMLElement>('#image-drop');
   const meta = overlay.querySelector<HTMLElement>('#image-meta');
-  const warning = overlay.querySelector<HTMLElement>('#graphicx-warning');
   const widthInput = overlay.querySelector<HTMLInputElement>('#image-width');
   const placement = overlay.querySelector<HTMLSelectElement>('#image-placement');
   const caption = overlay.querySelector<HTMLInputElement>('#image-caption');
@@ -120,7 +114,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
   const centerCheck = overlay.querySelector<HTMLInputElement>('#image-center');
   const insertButton = overlay.querySelector<HTMLButtonElement>('[data-image-action="insert"]');
   const graphicButton = overlay.querySelector<HTMLButtonElement>('[data-image-action="graphic"]');
-  if (!drop || !meta || !warning || !widthInput || !placement || !caption || !label || !figureCheck || !centerCheck || !insertButton || !graphicButton) return;
+  if (!drop || !meta || !widthInput || !placement || !caption || !label || !figureCheck || !centerCheck || !insertButton || !graphicButton) return;
 
   let sourcePath: string | null = null;
   let previewUrl: string | null = null;
@@ -136,10 +130,6 @@ export function openImageInserter(options: ImageInsertOptions): void {
       event.preventDefault();
       close();
     }
-  };
-
-  const updateWarning = (): void => {
-    warning.hidden = options.hasGraphicx();
   };
 
   const setEnabled = (enabled: boolean): void => {
@@ -169,7 +159,6 @@ export function openImageInserter(options: ImageInsertOptions): void {
       if (caption && !caption.value.trim()) caption.value = '';
       meta.textContent = picked.path;
       setEnabled(true);
-      updateWarning();
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'error');
     }
@@ -243,6 +232,5 @@ export function openImageInserter(options: ImageInsertOptions): void {
   });
 
   document.addEventListener('keydown', onKeyDown, true);
-  updateWarning();
   void choose();
 }

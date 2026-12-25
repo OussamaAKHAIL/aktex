@@ -80,6 +80,7 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
+      position: relative;
     }
 
     /* ── Title bar ───────────────────────────────────────────────────────── */
@@ -122,6 +123,9 @@
       display: flex;
       align-items: center;
       height: 20px;
+      border: 0;
+      background: none;
+      cursor: pointer;
       -webkit-app-region: no-drag;
     }
 
@@ -258,6 +262,58 @@
       box-shadow: 0 0 6px var(--log-error);
     }
 
+    /* ── Homepage ────────────────────────────────────────────────────────── */
+    #home {
+      position: absolute;
+      inset: 80px 0 0; /* below the title bar and toolbar */
+      z-index: 10;
+      overflow: auto;
+      background: var(--bg-base);
+    }
+
+    .at-home #toolbar .tb-sep,
+    .at-home #toolbar .tb-btn:not(#btn-settings) { display: none; }
+
+    .at-home #active-path,
+    .at-home .titlebar-actions { visibility: hidden; }
+
+    .home-inner { max-width: 760px; margin: 0 auto; padding: 44px 28px; }
+    .home-head { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+    .home-head h1 { flex: 1; font: 600 22px var(--font-ui); }
+    .home-empty { color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+
+    .home-project {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .home-project:hover { background: var(--bg-panel); }
+
+    .home-project-open {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 13px 12px;
+      border: 0;
+      background: none;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .home-project-open .ak-icon { width: 18px; height: 18px; color: var(--accent-bright); }
+    .home-project-text { flex: 1; min-width: 0; }
+    .home-project-text strong,
+    .home-project-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .home-project-text strong { font-size: 13px; font-weight: 600; }
+    .home-project-text small { margin-top: 3px; color: var(--text-muted); font-size: 11px; }
+    .home-project-date { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+    .home-project-current { color: var(--accent-bright); font-size: 11px; }
+
     /* ── Workspace / panes ───────────────────────────────────────────────── */
     #workspace {
       min-height: 0;
@@ -364,7 +420,7 @@
       display: flex;
       align-items: center;
       gap: 7px;
-      padding-right: 10px;
+      padding: 0 10px 0 var(--indent, 12px);
       color: var(--text-muted);
       font-size: 12px;
       cursor: pointer;
@@ -378,11 +434,13 @@
       color: var(--text-primary);
     }
 
+    /* Lines file icons up with folder icons, which follow a 10px chevron. */
+    .tree-item.file { padding-left: calc(var(--indent, 12px) + 17px); }
+
     .tree-item.active {
       background: var(--bg-active);
-      border-left: 2px solid var(--accent);
+      box-shadow: inset 2px 0 var(--accent);
       color: var(--text-primary);
-      padding-left: calc(var(--indent, 16px) - 2px) !important;
     }
 
     .tree-item.directory {
@@ -390,17 +448,16 @@
       font-size: 11px;
       font-weight: 600;
       letter-spacing: .04em;
-      cursor: default;
     }
 
-    .tree-item.directory:hover {
-      background: transparent;
-      color: var(--text-muted);
-    }
+    .tree-item.directory:hover { color: var(--text-muted); }
+
+    /* The folder that new files and folders go into. */
+    .tree-item.directory.target { color: var(--text-primary); }
+    .tree-item.directory.target .ak-icon { color: var(--accent-bright); opacity: 1; }
 
     .tree-item .ak-icon {
-      width: 13px;
-      height: 13px;
+      flex: none;
       opacity: .76;
     }
 
@@ -569,7 +626,7 @@
       flex: none;
       display: flex;
       align-items: center;
-      gap: 2px;
+      gap: 1px;
       padding: 0 7px;
       background: #191919;
       border-bottom: 1px solid var(--border-subtle);
@@ -582,7 +639,7 @@
     .code-tool {
       display: grid;
       place-items: center;
-      width: 28px;
+      width: 26px;
       height: 28px;
       border: 1px solid transparent;
       border-radius: 4px;
@@ -619,6 +676,9 @@
     .code-spacer { flex: 1; }
 
     .code-tool.sync {
+      position: sticky; /* stays in sight when the strip is too narrow */
+      right: 0;
+      background: #191919;
       width: auto;
       gap: 5px;
       padding: 0 8px;
@@ -843,6 +903,8 @@
       forced-color-adjust: none;
       transform-origin: 0 0;
       z-index: 2;
+      /* The page body disables selection; PDF text must opt back in. */
+      user-select: text;
     }
 
     .textLayer span,
@@ -858,6 +920,8 @@
       background: rgba(70, 140, 255, .28);
       color: transparent;
     }
+
+    .textLayer br::selection { background: transparent; }
 
     .pdf-synctex-highlight {
       position: absolute;
@@ -1004,6 +1068,8 @@
 
     .context-action:hover { background: var(--bg-active); }
     .context-action.danger { color: var(--log-error); }
+    #context-menu.create-only [data-action="rename"],
+    #context-menu.create-only [data-action="delete"] { display: none; }
 
     /* ── Splash ──────────────────────────────────────────────────────────── */
     #splash {
@@ -1446,14 +1512,59 @@
       line-height: 1.5;
     }
 
-    .warning-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      color: var(--log-warn);
-      font-size: 11px;
-      margin-top: 6px;
+    .hint.error { color: var(--log-error); }
+
+    /* Table generator and symbol picker */
+    .table-scroll { overflow: auto; max-height: 42vh; margin-bottom: 12px; }
+    .table-grid { border-collapse: collapse; width: 100%; }
+    .table-grid td { min-width: 96px; padding: 0; border: 1px solid var(--border); }
+    .table-grid input,
+    .table-grid select {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border: 0;
+      background: #101010;
+      color: var(--text-primary);
+      font-size: 12px;
+      user-select: text;
     }
+    .table-grid select { height: 24px; background: #1b1b1b; color: var(--text-muted); font-size: 11px; }
+
+    .tool-panel { display: flex; flex-direction: column; }
+    .tool-panel-body { overflow: auto; padding: 4px 12px 12px; }
+    .tool-panel-body h3 { margin: 10px 0 6px; color: var(--text-muted); font: 600 11px var(--font-ui); }
+    #style-panel .snippet-btn { font-family: var(--font-ui); }
+    .color-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; cursor: pointer; }
+    .color-btn:hover { border-color: var(--text-primary); }
+    .plot-text { min-height: 110px; }
+    .color-field { min-width: 90px; }
+    .color-field input { width: 100%; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; cursor: pointer; }
+    .color-field input:disabled { opacity: .35; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+    /* Settings dialog */
+    .settings-label { font: 600 12px var(--font-ui); margin-bottom: 8px; }
+    .settings-path { font: 12px/1.5 var(--font-mono); word-break: break-all; margin-bottom: 4px; user-select: text; }
+    .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+    .about { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+    .about img { display: block; height: 34px; margin: 12px 0 10px; }
+    .about-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .about pre {
+      max-height: 240px;
+      margin-top: 10px;
+      padding: 12px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #101010;
+      font: 11px/1.5 var(--font-mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+    .link { padding: 0; border: 0; background: none; color: var(--accent-bright); font-size: inherit; text-decoration: underline; cursor: pointer; }
 
     /* Image dialog */
     .image-drop {
@@ -1658,7 +1769,7 @@
         <i class="traffic min" title="Minimize" role="button" aria-label="Minimize window"></i>
         <i class="traffic max" title="Maximize" role="button" aria-label="Maximize window"></i>
       </div>
-      <div id="wordmark"><img src="logo.png" alt="AKTeX" draggable="false" /></div>
+      <button id="wordmark" type="button" title="Projects" aria-label="Projects"><img src="logo.png" alt="" draggable="false" /></button>
       <span id="active-path">Untitled — AKTeX</span>
       <div class="titlebar-actions">
         <button class="icon-btn" id="btn-toggle-log-title" title="Show / hide log panel" aria-label="Show or hide log panel">
@@ -1699,7 +1810,7 @@
         <button class="tb-btn" id="btn-import-zip" title="Import ZIP">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-import"></use></svg><span>Import</span>
         </button>
-        <button class="tb-btn" id="btn-compiler-help" title="Install MiKTeX">
+        <button class="tb-btn" id="btn-settings" title="Settings" aria-label="Settings">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-settings"></use></svg>
         </button>
       </div>
@@ -1709,6 +1820,18 @@
       </div>
     </nav>
 
+    <section id="home" aria-labelledby="home-title" hidden>
+      <div class="home-inner">
+        <div class="home-head">
+          <h1 id="home-title">Projects</h1>
+          <button class="btn secondary" id="btn-home-new" type="button">New project…</button>
+          <button class="btn secondary" id="btn-home-import" type="button">Import ZIP…</button>
+          <button class="btn primary" id="btn-home-open" type="button">Open folder…</button>
+        </div>
+        <div id="home-list"></div>
+      </div>
+    </section>
+
     <main id="workspace">
       <aside id="filetree">
         <section class="sidebar-section" id="project-section">
@@ -1717,7 +1840,7 @@
               <svg class="ak-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-folder"></use></svg>
               Project
             </span>
-            <button class="icon-btn" id="btn-tree-new" title="New file" aria-label="New file">
+            <button class="icon-btn" id="btn-tree-new" title="New file or folder" aria-label="New file or folder" aria-haspopup="true">
               <svg class="ak-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-plus"></use></svg>
             </button>
           </div>
@@ -1775,8 +1898,14 @@
           <button class="code-tool" id="btn-formula-viewer" data-tool="formula-viewer" title="Formula viewer — select LaTeX, then click" aria-label="Formula viewer">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-formula-view"></use></svg>
           </button>
-          <button class="code-tool" data-tool="table" title="Table generator — coming in a future update" aria-label="Table generator (coming soon)" disabled>
+          <button class="code-tool" id="btn-table" data-tool="table" title="Insert table" aria-label="Insert table">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-table"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-plot" data-tool="plot" title="Insert plot" aria-label="Insert plot">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-plot"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-code" data-tool="code" title="Insert code" aria-label="Insert code">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-code"></use></svg>
           </button>
           <button class="code-tool" data-tool="edit" title="Inline edit — coming in a future update" aria-label="Inline edit (coming soon)" disabled>
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-edit"></use></svg>
@@ -1784,8 +1913,11 @@
           <button class="code-tool" id="btn-image" data-tool="image" title="Insert image" aria-label="Insert image">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-image"></use></svg>
           </button>
-          <button class="code-tool" data-tool="symbols" title="Symbol picker — coming in a future update" aria-label="Symbol picker (coming soon)" disabled>
+          <button class="code-tool" id="btn-symbols" data-tool="symbols" title="Symbols" aria-label="Symbols">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-omega"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-style" data-tool="style" title="Styles and colors" aria-label="Styles and colors">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-text-style"></use></svg>
           </button>
           <button class="code-tool" data-tool="settings" title="Editor settings — coming in a future update" aria-label="Editor settings (coming soon)" disabled>
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-settings"></use></svg>
@@ -1863,12 +1995,13 @@
 
   <div id="context-menu">
     <button class="context-action" data-action="new">New File</button>
+    <button class="context-action" data-action="new-folder">New Folder</button>
     <button class="context-action" data-action="rename">Rename</button>
     <button class="context-action danger" data-action="delete">Delete</button>
   </div>
 
   <div id="overlay-root"></div>
-  <div id="toast-root"></div>
+  <div id="toast-root" role="status"></div>
 
   <script src="index.js"></script>
 </body>
