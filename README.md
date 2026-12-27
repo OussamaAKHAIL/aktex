@@ -30,8 +30,8 @@ No internet required. No subscription. Just write and compile.
 **Write**
 
 - **Homepage** — starts with your projects, newest first, and can create a new one; click the AKTeX logo to return to it
-- **Multi-file tabs** — open `main.tex` and your chapters side by side, with autosave as you type
-- **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename and delete from the right-click menu
+- **Multi-file tabs** — open `main.tex`, your chapters, any other text file, pictures and PDFs side by side, with autosave as you type
+- **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename, delete and compile from the right-click menu. Logs, the compiled PDF and other files made by LaTeX are in a list of their own
 - **Outline** — live section navigation that follows `\input` and `\include`
 - **Editor** — CodeMirror 6 with LaTeX highlighting, autocomplete, and visual line wrapping that never changes your source
 - **Safe with other programs** — files changed by Git or OneDrive are reloaded, and AKTeX asks before replacing someone else's changes
@@ -40,18 +40,20 @@ No internet required. No subscription. Just write and compile.
 
 - **Table generator** — fill in a grid, choose lines and alignment
 - **Plot generator** — functions of x, or lines, points and bars from data typed or pasted from Excel
-- **Code boxes** — 20 languages, with line numbers, frame and your own colors
+- **Code boxes** — 21 languages, Arduino included, with line numbers, frame and your own colors
+- **Edit again** — put the cursor in a table, plot, code box, image or formula and click the pencil to change it in the window that made it
 - **Styles and colors** — bold, italic, size, text color and highlight, in text and in formulas
 - **Symbol picker** — Greek letters, operators, relations, arrows and sets
 - **Formula editor and viewer** — offline KaTeX preview, also when you hover over a formula
 - **Images** — copied into `figures/` and wrapped in a `figure` environment
-- **Packages load themselves** — a missing `\usepackage` line is added to your main file automatically
+- **Packages load themselves** — a missing `\usepackage` line is added to your document automatically
 
 **Compile and read**
 
 - **One-click compile** — press `Ctrl+Enter` or click Compile, with a live log; BibTeX and Biber run when needed
+- **Several documents in one project** — Compile builds the one you are working on, also from one of its chapters
 - **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings
-- **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
+- **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, a Download button, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
 - **Two-click SyncTeX** — select code and press **To PDF** to jump and highlight; click the PDF once and press **To code** (or double-click) to jump back
 
 **And also**
@@ -199,6 +201,7 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] Settings: compiler choice and About AKTeX
 - [x] Table, plot and code box generators, symbol picker, styles and colors
 - [x] LaTeX packages added automatically
+- [x] Several documents per project, other file formats, editing inserted blocks
 - [ ] Reference insertion, more settings (font size, theme)
 - [ ] Code signing for Windows distribution
 

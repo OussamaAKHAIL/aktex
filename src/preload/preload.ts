@@ -34,6 +34,7 @@ export interface AboutDetails {
 }
 
 export type CreateResult = { path: string } | { error: string };
+export type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
 
 export interface ImagePickResult {
   path: string;
@@ -95,7 +96,7 @@ contextBridge.exposeInMainWorld('aktext', {
   removeProject: (directory: string): Promise<KnownProject[]> => ipcRenderer.invoke('projects:remove', directory),
   refreshProject: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:refresh'),
   getInitialProject: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:current'),
-  openFile: (filePath: string): Promise<string> => ipcRenderer.invoke('file:open', { path: filePath }),
+  openFile: (filePath: string): Promise<OpenedFile> => ipcRenderer.invoke('file:open', filePath),
   readFile: (filePath: string): Promise<string> => ipcRenderer.invoke('file:read', filePath),
   readBinaryFile: (filePath: string): Promise<Uint8Array> => ipcRenderer.invoke('file:read-binary', filePath),
   saveFile: (filePath: string, content: string, known: string): Promise<string | null> =>
@@ -104,9 +105,10 @@ contextBridge.exposeInMainWorld('aktext', {
   createFolder: (directory: string, name: string): Promise<CreateResult> => ipcRenderer.invoke('folder:create', { directory, name }),
   renameFile: (filePath: string, name: string): Promise<CreateResult> => ipcRenderer.invoke('file:rename', { path: filePath, name }),
   deleteFile: (filePath: string): Promise<boolean> => ipcRenderer.invoke('file:delete', filePath),
+  savePdf: (name: string, bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('pdf:save', { name, bytes }),
   pickImage: (): Promise<ImagePickResult | null> => ipcRenderer.invoke('image:pick'),
-  importImage: (sourcePath: string, projectPath: string | null): Promise<ImageImportResult | null> =>
-    ipcRenderer.invoke('image:import', { sourcePath, projectPath }),
+  importImage: (sourcePath: string, projectPath: string | null, documentFolder: string | null): Promise<ImageImportResult | null> =>
+    ipcRenderer.invoke('image:import', { sourcePath, projectPath, documentFolder }),
   exportZip: (): Promise<boolean> => ipcRenderer.invoke('project:export-zip'),
   importZip: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:import-zip'),
   openCompilerHelp: (): void => ipcRenderer.send('compiler:install-help'),

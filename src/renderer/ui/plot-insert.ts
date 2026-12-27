@@ -1,7 +1,7 @@
 // AKTeX — plot generator: functions or data, written for pgfplots.
+import { groups, inBraces, readFloat, textLatex, typedText } from '../editor/insertions';
 import { sanitizeLabel } from './image-insert';
-import { captionFields, openInsertDialog } from './insert-dialog';
-import { textLatex } from './table-insert';
+import { InsertTarget, captionFields, openInsertDialog } from './insert-dialog';
 
 type Result<T> = T | { error: string };
 
@@ -157,17 +157,68 @@ function plotLatex({ kind, text, from, to, xLabel, yLabel }: Plot): Result<{ lin
   ] };
 }
 
+/** The lines of data behind the points of each series: x, then a value or null per series. */
+function rowsOf(series: Array<Array<{ x: string; y: string }>>, names: string[] | null): Array<[string, ...Array<string | null>]> {
+  const rows: Array<[string, ...Array<string | null>]> = names ? names.map((_name, index) => [String(index)]) : [];
+  series.forEach((points, column) => {
+    let next = 0; // the points of a series stay in order, and one x can come back
+    for (const { x, y } of points) {
+      let row = rows.findIndex((candidate, index) => index >= next && candidate[0] === x);
+      if (row < 0) {
+        row = next;
+        rows.splice(row, 0, [x]);
+      }
+      rows[row][column + 1] = y;
+      next = row + 1;
+    }
+  });
+  return rows.map(([x, ...values]) => [names?.[Number(x)] ?? x, ...series.map((_points, column) => values[column] ?? null)]);
+}
+
+/** The plot that `plotLatex` made this from, or null when it did not. */
+function readPlot(latex: string): Plot | null {
+  const axis = /\\begin\{axis\}\[\n([^]*?)\n\s*\]\n([^]*?)\n\s*\\end\{axis\}/.exec(latex);
+  if (!axis) return null;
+  const options = new Map(axis[1].split('\n').map((line): [string, string] => {
+    const [, name, value] = /^([^=]*)=?([^]*)$/.exec(line.trim().replace(/,$/, '')) ?? [];
+    return [name ?? '', value ?? ''];
+  }));
+  const text = (name: string): string => typedText(inBraces(options.get(name) ?? '') ?? '');
+  const list = (name: string): string[] | null => (options.has(name) ? groups(inBraces(options.get(name) ?? '') ?? '') : null);
+  const plots = axis[2].split('\n').map((line) => line.trim()).filter(Boolean);
+  const labels = { xLabel: text('xlabel'), yLabel: text('ylabel') };
+
+  const [from, to] = (options.get('domain') ?? '').split(':');
+  if (to !== undefined) {
+    const formulas = plots.map((plot) => /^\\addplot\+\[no marks\] \{(.*)\};$/.exec(plot)?.[1] ?? '');
+    return { kind: 'function', text: formulas.join('\n'), from, to, ...labels };
+  }
+  const series = plots.map((plot) => [...plot.matchAll(/\(([^(),]+),([^(),]+)\)/g)].map(([, x, y]) => ({ x, y })));
+  const names = list('xticklabels')?.map(typedText) ?? null;
+  const legend = list('legend entries')?.map(typedText);
+  const lines = rowsOf(series, names).map((row) => row.map((cell) => cell ?? ''));
+  return {
+    kind: options.has('ybar') ? 'bars' : plots[0]?.includes('only marks') ? 'points' : 'line',
+    // A ; between the columns, because names can have spaces.
+    text: [...(legend ? [['', ...legend]] : []), ...lines].map((cells) => cells.join('; ')).join('\n'),
+    from: '-5',
+    to: '5',
+    ...labels,
+  };
+}
+
 const HINTS: Record<string, { label: string; hint: string; example: string }> = {
   function: { label: 'Functions of x', hint: 'One function per line. Angles are in radians.', example: 'x^2\n2x + 1\nsin(x)' },
   data: { label: 'Data', hint: 'One line per point: x, then one value per series. You can paste from Excel. Names in the first line become the axis label and legend.', example: 'Year Sales Costs\n2024 10 8\n2025 14 9' },
 };
 
-export function openPlotGenerator(onInsert: (latex: string) => void): void {
-  const find = openInsertDialog({
+export function openPlotGenerator(target: InsertTarget): void {
+  let placement = '[ht]';
+  const dialog = openInsertDialog({
+    ...target,
     id: 'plot-generator',
-    title: 'Insert Plot',
+    name: 'Plot',
     isEmpty: () => !text.value.trim(),
-    onInsert,
     body: `
       <div class="field-row">
         <div class="field">
@@ -193,7 +244,7 @@ export function openPlotGenerator(onInsert: (latex: string) => void): void {
       </div>
       ${captionFields('fig:results')}`,
     build: () => {
-      const value = (selector: string): string => find?.<HTMLInputElement>(selector).value ?? '';
+      const value = (selector: string): string => find<HTMLInputElement>(selector).value;
       const plot = plotLatex({
         kind: kind.value, text: text.value, from: value('#plot-from'), to: value('#plot-to'), xLabel: value('#plot-x'), yLabel: value('#plot-y'),
       });
@@ -201,7 +252,7 @@ export function openPlotGenerator(onInsert: (latex: string) => void): void {
       const caption = value('#insert-caption').trim();
       const label = sanitizeLabel(value('#insert-label'));
       return { latex: [
-        '\\begin{figure}[ht]',
+        `\\begin{figure}${placement}`,
         '  \\centering',
         ...plot.lines.map((line) => `  ${line}`),
         ...(caption ? [`  \\caption{${textLatex(caption)}}`] : []),
@@ -210,7 +261,8 @@ export function openPlotGenerator(onInsert: (latex: string) => void): void {
       ].join('\n') };
     },
   });
-  if (!find) return;
+  if (!dialog) return;
+  const { find } = dialog;
   const kind = find<HTMLSelectElement>('#plot-kind');
   const text = find<HTMLTextAreaElement>('#plot-text');
   const showKind = (): void => {
@@ -222,6 +274,17 @@ export function openPlotGenerator(onInsert: (latex: string) => void): void {
     for (const id of ['#plot-from', '#plot-to']) find<HTMLInputElement>(id).disabled = !isFunction;
   };
   kind.addEventListener('change', showKind);
+  dialog.showOriginal((original) => {
+    const plot = readPlot(original);
+    if (!plot) return false;
+    const float = readFloat(original);
+    placement = float.placement;
+    kind.value = plot.kind;
+    text.value = plot.text;
+    const fields = { '#plot-from': plot.from, '#plot-to': plot.to, '#plot-x': plot.xLabel, '#plot-y': plot.yLabel, '#insert-caption': float.caption, '#insert-label': float.label };
+    for (const [selector, value] of Object.entries(fields)) find<HTMLInputElement>(selector).value = value;
+    return true;
+  });
   showKind();
   text.focus();
 }

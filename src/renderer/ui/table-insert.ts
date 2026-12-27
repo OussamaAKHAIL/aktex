@@ -1,6 +1,7 @@
 // AKTeX — table generator: a grid to fill in, written as a LaTeX tabular.
+import { inBraces, readFloat, textLatex, typedText } from '../editor/insertions';
 import { sanitizeLabel } from './image-insert';
-import { captionFields, openInsertDialog } from './insert-dialog';
+import { InsertTarget, captionFields, openInsertDialog } from './insert-dialog';
 
 const MAX_ROWS = 100;
 const MAX_COLUMNS = 20;
@@ -12,33 +13,7 @@ interface Table {
   lines: string;
   boldHeader: boolean;
   /** Null for a bare tabular, without a caption or label. */
-  float: { caption: string; label: string } | null;
-}
-
-/**
- * Text as the user typed it. Formulas and LaTeX commands are kept; other
- * characters that LaTeX would misread are escaped.
- */
-export function textLatex(text: string): string {
-  const dollars = text.match(/(?<!\\)\$/g)?.length ?? 0;
-  const parts = text
-    .trim()
-    .replace(/\\+$/, '') // would swallow what follows the cell
-    .replace(/(?<!\\)\$/g, dollars % 2 ? '\\$$' : '$$') // a lone $ is money, not math
-    .split(/((?<!\\)\$.*?(?<!\\)\$|\\\(.*?\\\))/); // odd parts are formulas
-  const hasCommand = parts.some((part, index) => index % 2 === 0 && /\\[a-zA-Z]/.test(part));
-  return parts.map((part, index) => {
-    // Inside \begin…\end, as in a matrix, & separates columns.
-    const safe = part.replace(part.includes('\\begin{') ? /(?<!\\)[%#]/g : /(?<!\\)[&%#]/g, '\\$&');
-    if (index % 2) return safe;
-    // The default font prints other characters for < > |. A | can also be part of a command.
-    if (hasCommand) return safe.replace(/[<>]/g, '$$$&$$');
-    return safe
-      .replace(/(?<!\\)[_{}]/g, '\\$&')
-      .replace(/(?<!\\)\^/g, '\\^{}')
-      .replace(/[<>|]/g, '$$$&$$')
-      .replace(/(^|\s)~/g, '$1$$\\sim$$'); // “~5” means about 5; “Fig.~1” is a fixed space
-  }).join('');
+  float: { placement: string; caption: string; label: string } | null;
 }
 
 function tableLatex({ cells, align, lines, boldHeader, float }: Table): string {
@@ -58,7 +33,7 @@ function tableLatex({ cells, align, lines, boldHeader, float }: Table): string {
   if (!float) return tabular.join('\n');
   const label = sanitizeLabel(float.label);
   return [
-    '\\begin{table}[ht]',
+    `\\begin{table}${float.placement}`,
     '  \\centering',
     ...(float.caption.trim() ? [`  \\caption{${textLatex(float.caption)}}`] : []),
     ...(label ? [`  \\label{${label}}`] : []),
@@ -68,15 +43,51 @@ function tableLatex({ cells, align, lines, boldHeader, float }: Table): string {
   ].join('\n');
 }
 
-export function openTableGenerator(onInsert: (latex: string) => void): void {
+/** Splits a row at each & that separates columns, so not in \& or a matrix. */
+function splitCells(row: string): string[] {
+  const cells: string[] = [];
+  let [depth, start] = [0, 0];
+  for (const { 0: found, index } of row.matchAll(/\\begin\{|\\end\{|\\.|&/g)) {
+    if (found === '\\begin{') depth += 1;
+    if (found === '\\end{') depth -= 1;
+    if (found === '&' && depth === 0) {
+      cells.push(row.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return [...cells, row.slice(start)].map((cell) => cell.trim());
+}
+
+/** The table that `tableLatex` made this from, or null when it did not. */
+function readTable(latex: string): Table | null {
+  const tabular = /\\begin\{tabular\}\{([|lcr]+)\}\n([^]*?)\n\s*\\end\{tabular\}/.exec(latex);
+  if (!tabular) return null;
+  const [, columns, body] = tabular;
+  const align = [...columns.replace(/\|/g, '')].map((side) => ({ l: 'left', c: 'center' })[side] ?? 'right');
+  const rows = body.split('\n').map((line) => line.trim()).filter((line) => line && line !== '\\hline')
+    .map((line) => splitCells(line.replace(/\s*\\\\(?:\s*\\hline)?$/, '').replace(/^\{\}(?=[[*])/, '')));
+  if (rows.length === 0 || rows.length > MAX_ROWS || align.length > MAX_COLUMNS) return null;
+  const boldHeader = rows[0].every((cell) => !cell || inBraces(cell, '\\textbf') !== null);
+  if (boldHeader) rows[0] = rows[0].map((cell) => inBraces(cell, '\\textbf') ?? '');
+  return {
+    cells: rows.map((row) => row.map(typedText)),
+    align,
+    lines: columns.includes('|') ? 'all' : body.includes('\\hline') ? 'rows' : 'none',
+    boldHeader,
+    float: latex.startsWith('\\begin{table}') ? readFloat(latex) : null,
+  };
+}
+
+export function openTableGenerator(target: InsertTarget): void {
   // Keeps what was typed when the table shrinks, in case it grows back.
   const typed: string[][] = [];
   const sides: string[] = [];
-  const find = openInsertDialog({
+  let placement = '[ht]';
+  const dialog = openInsertDialog({
+    ...target,
     id: 'table-generator',
-    title: 'Insert Table',
+    name: 'Table',
     isEmpty: () => !typed.flat().some(Boolean),
-    onInsert,
     body: `
         <div class="field-row">
           <div class="field"><label for="table-rows">Rows</label><input id="table-rows" type="number" min="1" max="${MAX_ROWS}" value="3" /></div>
@@ -103,11 +114,12 @@ export function openTableGenerator(onInsert: (latex: string) => void): void {
         align: columns.map((column) => sides[column] ?? 'left'),
         lines: lines.value,
         boldHeader: bold.checked,
-        float: float.checked ? { caption: caption.value, label: label.value } : null,
+        float: float.checked ? { placement, caption: caption.value, label: label.value } : null,
       }) };
     },
   });
-  if (!find) return;
+  if (!dialog) return;
+  const { find } = dialog;
   const rowsInput = find<HTMLInputElement>('#table-rows');
   const columnsInput = find<HTMLInputElement>('#table-columns');
   const lines = find<HTMLSelectElement>('#table-lines');
@@ -154,9 +166,24 @@ export function openTableGenerator(onInsert: (latex: string) => void): void {
     input.addEventListener('input', drawGrid);
     input.addEventListener('change', () => { input.value = String(size(input)); });
   }
-  float.addEventListener('change', () => {
+  const showFloat = (): void => {
     caption.disabled = !float.checked;
     label.disabled = !float.checked;
+  };
+  float.addEventListener('change', showFloat);
+  dialog.showOriginal((original) => {
+    const table = readTable(original);
+    if (!table) return false;
+    typed.push(...table.cells);
+    sides.push(...table.align);
+    rowsInput.value = String(table.cells.length);
+    columnsInput.value = String(table.align.length);
+    lines.value = table.lines;
+    bold.checked = table.boldHeader;
+    float.checked = table.float !== null;
+    if (table.float) ({ placement, caption: caption.value, label: label.value } = table.float);
+    showFloat();
+    return true;
   });
   drawGrid();
   grid.querySelector('input')?.focus();

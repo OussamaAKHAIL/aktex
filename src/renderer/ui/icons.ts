@@ -17,7 +17,7 @@ type IconName =
   | 'arrow-left' | 'arrow-right' | 'chevron-down'
   | 'sync-code' | 'sync-pdf' | 'fit-width' | 'fit-page'
   | 'terminal' | 'outline' | 'panel-left' | 'file' | 'check' | 'warning'
-  | 'trash' | 'log-open' | 'log-close' | 'plot' | 'text-style' | 'code';
+  | 'trash' | 'log-files' | 'log-open' | 'log-close' | 'plot' | 'text-style' | 'code';
 
 const COMMON = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
 
@@ -74,6 +74,7 @@ const SYMBOLS: Record<IconName, string> = {
   plot: `<path d="M2.5 2.5v11h11"/><path d="M4.8 10.5l2.7-4 2.6 2 3.4-5"/>`,
   'text-style': `<path d="M4 10.3L8 2.3l4 8M5.4 7.6h5.2"/><path d="M3 13.6h10"/>`,
   code: `<path d="M5 4.5L1.8 8 5 11.5M11 4.5L14.2 8 11 11.5M9.2 3L6.8 13"/>`,
+  'log-files': `<path d="M10.5 4.5V3a1 1 0 00-1-1H3.5a1 1 0 00-1 1v8a1 1 0 001 1H5"/><rect x="5" y="4.5" width="8.5" height="9.5" rx="1"/><path d="M7.2 7.6h4.1M7.2 9.8h4.1M7.2 12h2.4"/>`,
   trash: `<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/><path d="M6.8 7v3.8M9.2 7v3.8"/>`,
   'log-open': `<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10h4"/><path d="M1.5 5h13"/>`,
   'log-close': `<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10h4"/><path d="M12 2.5v11"/>`,

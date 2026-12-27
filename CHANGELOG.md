@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added
+- **Edit what you inserted** — put the cursor in a table, plot, code box, image or
+  formula and click the pencil: it opens again in its own window, filled in. One
+  `Ctrl`+`Z` brings the old version back. A block that was changed by hand in a way the
+  window cannot show is left alone, and AKTeX says where.
+- **Compile a folder** — right-click a folder, or a `.tex` file, in the project tree.
+- **Other files open too** — any text file (CSV, Markdown, code, logs …), pictures and
+  PDFs open in a tab. AKTeX says why when it cannot show one. The preview is only for the
+  document you compile, and shows its last PDF when you open a project.
+- **Download PDF** — a button above the preview saves a copy where you choose.
+- **Files made by LaTeX** — logs, other build files and the compiled PDF are no longer
+  mixed with your own files. A button above the project tree lists them.
+- **Code boxes** — Arduino, and a color for normal text, so it can be read on a dark
+  background.
+
+### Fixed
+- **The wrong document was compiled** — in a project with several documents, Compile
+  always built the same one. It now builds the one you are working on: the open file, or
+  the document that includes it. The Compile button's tooltip names it, and the outline
+  and added packages follow it too.
+- **`Ctrl`+`Enter`** compiles without also adding an empty line to your file.
+- **LaTeX suggestions** use the colors of the app instead of light text on white.
+- **Damaged PDF** — opening one no longer replaces the good PDF in the preview, or breaks
+  To PDF and To code.
+- **Opening a project whose main file cannot be shown** no longer leaves the previous
+  project's text on screen, where typing was lost.
+- **Files that are not UTF-8** open read-only, because saving them damaged their accents.
+- **Images** in a document inside a subfolder are found by LaTeX.
+- **Insert Image** — “Wrap in a figure environment” is respected by the Insert button, and
+  the placement “H” loads the package it needs.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
