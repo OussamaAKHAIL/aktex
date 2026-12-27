@@ -1,6 +1,7 @@
 // AKTeX — renderer orchestration. Electron is deliberately accessed only through preload.
 import { EditorView } from '@codemirror/view';
 import {
+  FileMode,
   getCursorLine,
   getCursorOffset,
   getEditorContent,
@@ -14,18 +15,23 @@ import {
   openFind,
   redo,
   replaceEditorContent,
+  replaceText,
   revealEditorLine,
   setEditorContent,
+  setEditorMode,
   undo,
   wrapSelection,
 } from './editor/editor';
 import { Formula, MathRange, findFirstMath, findMathAt, formulaFromSelection, isInMath, parseDelimited } from './editor/math';
+import { TexFile, findDocument, isDocument } from './editor/documents';
+import { InsertionKind, findInsertion } from './editor/insertions';
 import { documentClass, documentStart, missingPackages, packageLines, readPreamble } from './editor/packages';
 import {
   clearSyncMarker,
   closePdf,
   fitPage,
   fitWidth,
+  getPdfData,
   getPdfState,
   loadPdf,
   PdfSyncPosition,
@@ -47,23 +53,32 @@ import { initLogPanel, openLog, setLogTab } from './ui/logpanel';
 import { OutlineEntry, buildProjectOutline, renderOutline, wireOutlineSelection } from './ui/outline';
 import { hideFormulaHover, openFormulaEditor, openFormulaViewer, showFormulaHover } from './ui/formula';
 import { openImageInserter } from './ui/image-insert';
+import { hideImage, showImage } from './ui/image-preview';
+import { hidePdfTab, movePdfTab, showPdfTab, zoomPdfTab } from './pdf/pdf-tab';
+import { InsertTarget } from './ui/insert-dialog';
 import { openTableGenerator } from './ui/table-insert';
 import { openPlotGenerator } from './ui/plot-insert';
 import { openCodeGenerator } from './ui/code-insert';
+import { toggleBuildFiles } from './ui/build-files';
 import { TextStyle, around, toggleStylePanel } from './ui/text-style';
 import { toggleSymbolPicker } from './ui/symbols';
 import {
   FileNode,
   cleanPath,
+  filesInTree,
   findInTree,
   getTargetFolder,
   iconForFile,
   initFileTree,
+  isImage,
+  isPdf,
   isSamePath,
+  isViewOnly,
   isWithin,
   renderFileTree,
   resetFileTree,
   revealInTree,
+  setDocuments,
 } from './ui/filetree';
 import { NamePromptOptions, askName } from './ui/name-prompt';
 import { KnownProject, renderProjects } from './ui/home';
@@ -75,6 +90,7 @@ interface ProjectPayload { path: string; files: FileNode[]; mainFile: string | n
 interface AboutDetails { version: string; windows: string; compiler: string; }
 interface CompilerStatus { available: boolean; label: string; directory: string | null; chosen: string | null; warning: string | null; }
 type CreateResult = { path: string } | { error: string };
+type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
 interface ImagePickResult { path: string; name: string; }
 interface ImageImportResult { absolutePath: string; relativePath: string; }
 
@@ -98,7 +114,7 @@ interface AKTeXApi {
   removeProject(directory: string): Promise<KnownProject[]>;
   refreshProject(): Promise<ProjectPayload | null>;
   getInitialProject(): Promise<ProjectPayload | null>;
-  openFile(filePath: string): Promise<string>;
+  openFile(filePath: string): Promise<OpenedFile>;
   readFile(filePath: string): Promise<string>;
   readBinaryFile(filePath: string): Promise<Uint8Array>;
   saveFile(filePath: string, content: string, known: string): Promise<string | null>;
@@ -106,8 +122,9 @@ interface AKTeXApi {
   createFolder(directory: string, name: string): Promise<CreateResult>;
   renameFile(filePath: string, name: string): Promise<CreateResult>;
   deleteFile(filePath: string): Promise<boolean>;
+  savePdf(name: string, bytes: Uint8Array): Promise<string | null>;
   pickImage(): Promise<ImagePickResult | null>;
-  importImage(sourcePath: string, projectPath: string | null): Promise<ImageImportResult | null>;
+  importImage(sourcePath: string, projectPath: string | null, documentFolder: string | null): Promise<ImageImportResult | null>;
   exportZip(): Promise<boolean>;
   importZip(): Promise<ProjectPayload | null>;
   openCompilerHelp(): void;
@@ -131,6 +148,8 @@ let editor: EditorView;
 let project: ProjectPayload | null = null;
 let activeFile: string | null = null;
 let activePdf: string | null = null;
+/** The document that the file in front belongs to: what Compile, the outline and added packages use. */
+let activeDocument: string | null = null;
 let compiledProject: string | null = null;
 let stopRequested = false;
 /** Why AKTeX uses another compiler than expected, or null. */
@@ -151,6 +170,8 @@ const fileContents = new Map<string, string>();
 const onDisk = new Map<string, string>();
 /** Files with edits that are not on disk yet. */
 const unsaved = new Set<string>();
+/** Open files that are not UTF-8: saving them would damage their accents. */
+const readOnly = new Set<string>();
 let saving: Promise<void> = Promise.resolve();
 
 function required<T extends HTMLElement>(id: string): T {
@@ -250,37 +271,77 @@ function knownPath(filePath: string): string {
   return openFiles.find((open) => isSamePath(open, filePath)) ?? findInTree(filePath) ?? cleanPath(filePath);
 }
 
+function isTex(filePath: string): boolean {
+  return /\.tex$/i.test(filePath);
+}
+
+/** A file's text as the user sees it: from its tab while that is ahead of the disk. */
+function currentText(filePath: string): Promise<string> {
+  const known = knownPath(filePath);
+  // A tab in the background without edits may be older than its file.
+  const open = known === activeFile || unsaved.has(known) ? fileContents.get(known) : undefined;
+  return open === undefined ? window.aktext.readFile(known) : Promise.resolve(open);
+}
+
+function setReadOnly(filePath: string, isReadOnly: boolean): void {
+  if (!isReadOnly) {
+    readOnly.delete(filePath);
+    return;
+  }
+  readOnly.add(filePath);
+  toast(`${fileName(filePath)} is not saved as UTF-8, so you can read it here but not edit it. To edit it, save it as UTF-8 in Notepad.`, 'info', 9000);
+}
+
+/** False, with a message, when the file cannot be shown as text. */
+async function loadText(filePath: string): Promise<boolean> {
+  const name = fileName(filePath);
+  try {
+    const opened = await window.aktext.openFile(filePath);
+    if ('error' in opened) {
+      toast(`AKTeX cannot show ${name}: ${opened.error}.`, 'error', 5000);
+      return false;
+    }
+    fileContents.set(filePath, opened.text);
+    onDisk.set(filePath, opened.text);
+    setReadOnly(filePath, !opened.isUtf8);
+    return true;
+  } catch (error) {
+    toast(`Could not open ${name}: ${messageFor(error)}`, 'error', 6000);
+    return false;
+  }
+}
+
+/** Opens any file in a tab. The preview is only for the PDF of a compiled document. */
 async function openFile(requested: string): Promise<void> {
   const filePath = knownPath(requested);
-  if (!/\.(tex|bib|sty|cls|txt)$/i.test(filePath)) {
-    addLog(`Cannot edit ${fileName(filePath)} in the text editor.`, 'warning');
-    return;
+  if (!openFiles.includes(filePath)) {
+    if (!isViewOnly(filePath) && !await loadText(filePath)) return;
+    if (!openFiles.includes(filePath)) openFiles.push(filePath); // a second click may have been quicker
   }
-  if (openFiles.includes(filePath)) {
-    await activateFile(filePath);
-    return;
-  }
-  try {
-    const content = await window.aktext.readFile(filePath);
-    fileContents.set(filePath, content);
-    onDisk.set(filePath, content);
-  } catch (error) {
-    addLog(`Could not open ${fileName(filePath)}: ${messageFor(error)}`, 'error');
-    return;
-  }
+  await activateFile(filePath);
+}
 
-  await saveActiveFile();
-  openFiles.push(filePath);
-  activeFile = filePath;
-  revealInTree(filePath);
+function modeOf(filePath: string | null): FileMode {
+  return {
+    isLatex: filePath === null || /\.(tex|bib|sty|cls|txt|bbl|def|tikz|ltx|dtx)$/i.test(filePath),
+    isReadOnly: filePath !== null && readOnly.has(filePath),
+  };
+}
+
+/** Puts text in the editor pane. Without a file it is only a message. */
+function showText(content: string, filePath: string | null = null): void {
+  hideImage();
+  hidePdfTab();
   suppressSave = true;
-  setEditorContent(fileContents.get(filePath) ?? '');
+  setEditorContent(content, modeOf(filePath));
   suppressSave = false;
-  setActivePath(`${fileName(filePath)} — AKTeX`);
-  renderTabs();
-  refreshTree();
-  void refreshOutlineNow();
-  editor.focus();
+}
+
+/** The tools change text, so a picture or a read-only file turns them off. */
+function updateTools(): void {
+  const canEdit = activeFile === null || (fileContents.has(activeFile) && !readOnly.has(activeFile));
+  document.querySelectorAll<HTMLElement>('#code-toolbar .code-tool:not(.sync)').forEach((tool) => { tool.inert = !canEdit; });
+  updateSyncButtons();
 }
 
 async function activateFile(filePath: string): Promise<void> {
@@ -290,28 +351,22 @@ async function activateFile(filePath: string): Promise<void> {
     return;
   }
   await saveActiveFile();
-  let content = fileContents.get(filePath);
-  if (content === undefined) {
-    try {
-      content = await window.aktext.readFile(filePath);
-      fileContents.set(filePath, content);
-      onDisk.set(filePath, content);
-    } catch (error) {
-      addLog(`Could not open ${fileName(filePath)}: ${messageFor(error)}`, 'error');
-      void closeFile(filePath);
-      return;
-    }
+  if (!isViewOnly(filePath) && !fileContents.has(filePath) && !await loadText(filePath)) {
+    await closeFile(filePath);
+    return;
   }
+  if (!openFiles.includes(filePath)) return; // closed meanwhile
   activeFile = filePath;
   revealInTree(filePath);
-  suppressSave = true;
-  setEditorContent(content);
-  suppressSave = false;
+  showText(fileContents.get(filePath) ?? '', filePath);
+  if (isImage(filePath)) void showImage(filePath);
+  else if (isPdf(filePath)) void showPdfTab(filePath);
+  else editor.focus();
   setActivePath(`${fileName(filePath)} — AKTeX`);
+  updateTools();
   renderTabs();
   refreshTree();
-  void refreshOutlineNow();
-  editor.focus();
+  void refreshDocument();
   reloadIfChanged();
 }
 
@@ -323,8 +378,10 @@ async function closeFile(filePath: string): Promise<void> {
   fileContents.delete(filePath);
   onDisk.delete(filePath);
   unsaved.delete(filePath);
+  readOnly.delete(filePath);
 
-  if (filePath !== activeFile) {
+  // With nothing in front, the next tab failed to open: go on to the one after it.
+  if (activeFile !== null && filePath !== activeFile) {
     renderTabs();
     return;
   }
@@ -334,19 +391,17 @@ async function closeFile(filePath: string): Promise<void> {
   if (next) {
     await activateFile(next);
   } else {
-    suppressSave = true;
-    setEditorContent('% Welcome to AKTeX\n% Open a project folder to start writing.\n');
-    suppressSave = false;
+    showText('% Welcome to AKTeX\n% Open a project folder to start writing.\n');
     setActivePath('Untitled — AKTeX');
+    updateTools();
     renderTabs();
     refreshTree();
-    void refreshOutlineNow();
-    updateSyncButtons();
+    void refreshDocument();
   }
 }
 
 function queueSave(): void {
-  if (!activeFile || suppressSave) return;
+  if (!activeFile || suppressSave || !fileContents.has(activeFile) || readOnly.has(activeFile)) return;
   fileContents.set(activeFile, getEditorContent());
   unsaved.add(activeFile);
   if (saveTimer !== null) window.clearTimeout(saveTimer);
@@ -386,7 +441,7 @@ function showDiskVersion(filePath: string, content: string): void {
     suppressSave = false;
   }
   refreshOutlineDebounced();
-  toast(`Loaded ${fileName(filePath)} again: another program changed it.${inFront ? ' Ctrl+Z brings your version back.' : ''}`, 'info', 6000);
+  toast(`Loaded ${fileName(filePath)} again: another program changed it.${inFront && !readOnly.has(filePath) ? ' Ctrl+Z brings your version back.' : ''}`, 'info', 6000);
 }
 
 /**
@@ -397,10 +452,21 @@ function reloadIfChanged(): void {
   // Between saves, so a file AKTeX is still writing is never read halfway.
   saving = saving.then(async () => {
     const filePath = activeFile;
-    if (!filePath) return;
-    const content = await window.aktext.readFile(filePath).catch(() => null); // deleted: the tab keeps its text
-    if (content === null || filePath !== activeFile || unsaved.has(filePath) || content === onDisk.get(filePath)) return;
-    showDiskVersion(filePath, content);
+    if (!filePath || !fileContents.has(filePath)) return;
+    const opened = await window.aktext.openFile(filePath).catch(() => null); // deleted: the tab keeps its text
+    if (!opened || 'error' in opened || filePath !== activeFile || unsaved.has(filePath)) return;
+    if (opened.isUtf8 === readOnly.has(filePath)) {
+      // Saved in another encoding. Loaded afresh, because undo would bring back text with damaged accents.
+      setReadOnly(filePath, !opened.isUtf8);
+      if (opened.isUtf8) toast(`${fileName(filePath)} is saved as UTF-8 now, so you can edit it.`);
+      fileContents.set(filePath, opened.text);
+      onDisk.set(filePath, opened.text);
+      showText(opened.text, filePath);
+      updateTools();
+      refreshOutlineDebounced();
+      return;
+    }
+    if (opened.text !== onDisk.get(filePath)) showDiskVersion(filePath, opened.text);
   });
 }
 
@@ -436,7 +502,7 @@ function setOutlineCollapsed(collapsed: boolean, persist = true): void {
 }
 
 async function refreshOutlineNow(): Promise<void> {
-  const rootFile = project?.mainFile ?? activeFile;
+  const rootFile = activeDocument;
   if (!rootFile) {
     outlineEntries = [];
     const count = document.getElementById('outline-count');
@@ -444,17 +510,8 @@ async function refreshOutlineNow(): Promise<void> {
     renderOutline(outlineContent, [], selectOutlineEntry);
     return;
   }
-  // Prefer the in-memory buffer for any open (possibly unsaved) file so the
-  // outline stays live while editing; fall back to disk for the rest.
-  const reader = (filePath: string): Promise<string> => {
-    const normalized = filePath.replace(/\\/g, '/').toLowerCase();
-    const open = openFiles.find((candidate) => candidate.replace(/\\/g, '/').toLowerCase() === normalized);
-    // A tab in the background without edits may be older than its file.
-    if (open && (open === activeFile || unsaved.has(open))) return Promise.resolve(fileContents.get(open) ?? '');
-    return window.aktext.readFile(filePath);
-  };
   try {
-    outlineEntries = await buildProjectOutline(rootFile, reader);
+    outlineEntries = await buildProjectOutline(rootFile, currentText); // stays live while editing
   } catch {
     outlineEntries = [];
   }
@@ -496,25 +553,29 @@ async function acceptProject(payload: ProjectPayload): Promise<void> {
   project = payload;
   activeFile = null;
   activePdf = null;
+  activeDocument = null;
   pendingPdfTarget = null;
   openFiles.length = 0;
   fileContents.clear();
   onDisk.clear();
   unsaved.clear();
+  readOnly.clear();
   resetFileTree();
   refreshTree();
   addLog(`Opened project: ${payload.path}`);
-  if (payload.mainFile) {
-    await openFile(payload.mainFile);
-  } else {
-    suppressSave = true;
-    setEditorContent('% Create a main.tex file to begin.\n');
-    suppressSave = false;
-    setActivePath(`${fileName(payload.path)} — AKTeX`);
-    renderTabs();
-    void refreshOutlineNow();
-  }
+  // First, because the main file may not open: nothing of the previous project may stay.
+  showText(payload.mainFile ? '% Choose a file in the project tree.\n' : '% Create a main.tex file to begin.\n');
+  setActivePath(`${fileName(payload.path)} — AKTeX`);
+  updateTools();
+  renderTabs();
+  if (payload.mainFile) await openFile(payload.mainFile);
+  if (!activeFile) void refreshDocument();
   updatePdfInfo(getPdfState());
+  // The tree leaves out the PDF of the last compile, so the preview shows it.
+  const { mainFile } = payload;
+  const canCompile = mainFile !== null && isDocument({ path: mainFile, text: fileContents.get(mainFile) ?? '' });
+  const compiled = canCompile ? findInTree(mainFile.replace(/\.tex$/i, '.pdf')) : null;
+  if (compiled && project === payload) void showPdf(compiled);
 }
 
 /** Open the given project, or let the user choose a folder. */
@@ -588,6 +649,7 @@ async function refreshProject(): Promise<void> {
     if (!payload || payload.path !== project?.path) return; // another project was opened meanwhile
     project = payload;
     refreshTree();
+    await refreshDocument();
   } catch (error) {
     addLog(`Could not refresh the project tree: ${messageFor(error)}`, 'error');
   }
@@ -595,22 +657,58 @@ async function refreshProject(): Promise<void> {
 
 // ── Compile / PDF ────────────────────────────────────────────────────────────
 
-async function compileDocument(): Promise<void> {
+/** A path as the user knows it, from the project folder down. */
+function relativeName(filePath: string): string {
+  return project && isWithin(filePath, project.path) ? filePath.slice(project.path.length + 1).replace(/\\/g, '/') : fileName(filePath);
+}
+
+/** Every .tex file of the project, with its text as the user sees it. */
+function readSources(): Promise<TexFile[]> {
+  return Promise.all(filesInTree((node) => isTex(node.name)).map(async ({ path }) =>
+    ({ path, text: await currentText(path).catch(() => '') }))); // unreadable: opening it says why
+}
+
+/** The document that compiles this file or folder, or null when there is none. */
+function documentFor(target: string, sources: TexFile[], isDirectory = false): string | null {
+  return findDocument({ path: target, isDirectory }, sources, activeDocument, project?.mainFile ?? null)
+    ?? (isTex(target) ? target : null);
+}
+
+/** Looks again which document the file in front belongs to. */
+async function refreshDocument(): Promise<void> {
+  const [filePath, folder] = [activeFile, project?.path];
+  const sources = await readSources();
+  const found = filePath ? documentFor(filePath, sources) : project?.mainFile ?? null;
+  if (filePath !== activeFile || folder !== project?.path) return; // another look is on its way
+  setDocuments(sources.filter(isDocument).map(({ path }) => path));
+  activeDocument = found;
+  required<HTMLElement>('btn-compile').title = `Compile${found ? ` ${relativeName(found)}` : ''} (Ctrl+Enter)`;
+  await refreshOutlineNow();
+}
+
+/** Compiles the document of the file in front, or of a file or folder chosen in the tree. */
+async function compileDocument(chosen?: FileNode): Promise<void> {
   const compileButton = required<HTMLButtonElement>('btn-compile');
-  if (compileButton.disabled) return; // Ctrl+Enter while a compile is running
-  if (!activeFile || !activeFile.toLowerCase().endsWith('.tex')) {
-    addLog('Open a .tex document before compiling.', 'error');
+  if (compileButton.disabled) { // Ctrl+Enter while a compile is running
+    if (chosen) toast('Wait until this compile ends, or stop it first.');
     return;
   }
   compileButton.disabled = true;
   await saveActiveFile();
-  await refreshProject(); // the main document may have been written since the last look
-  const target = project?.mainFile ?? activeFile;
-  const mainFile = target.toLowerCase().endsWith('.tex') ? target : activeFile;
+  await refreshProject(); // files may have been written since the last look
+  const mainFile = chosen ? documentFor(chosen.path, await readSources(), chosen.isDirectory) : activeDocument;
+  if (!mainFile) {
+    compileButton.disabled = false;
+    addLog(project ? 'This project has no LaTeX document yet. Create a .tex file to compile.' : 'Open a project before compiling.', 'error');
+    return;
+  }
+  // Show what is compiled, so the next Compile is for the same document.
+  if (chosen && mainFile !== activeDocument) await openFile(mainFile);
   clearLog();
   openLog();
   setLogTab('output');
-  addLog(`Compiling ${fileName(mainFile)}…`);
+  if (chosen?.isDirectory && !isWithin(mainFile, chosen.path)) addLog(`${chosen.name} has no document of its own, so AKTeX compiles the one it belongs to.`);
+  addLog(`Compiling ${relativeName(mainFile)}…`);
   if (compilerWarning) addLog(compilerWarning, 'warning'); // may explain an error below
   required<HTMLButtonElement>('btn-stop').disabled = false;
   compiledProject = project?.path ?? null;
@@ -620,13 +718,20 @@ async function compileDocument(): Promise<void> {
 
 async function showPdf(pdfPath: string): Promise<void> {
   try {
-    activePdf = pdfPath;
     const state = await loadPdf(pdfPath);
+    if (!state) return;
+    activePdf = pdfPath; // not before: a damaged file leaves the previous PDF in the preview
     updatePdfInfo(state);
     updateSyncButtons();
   } catch (error) {
     addLog(`Could not load PDF preview: ${messageFor(error)}`, 'error');
   }
+}
+
+/** For the PDF of a document that was compiled before. */
+async function openCompiledPdf(filePath: string): Promise<void> {
+  pendingPdfTarget = null; // it was a place in the previous PDF
+  await showPdf(filePath);
 }
 
 function updatePdfInfo(state: PdfViewState): void {
@@ -652,6 +757,19 @@ function updateSyncButtons(): void {
   if (codeToPdf) codeToPdf.disabled = !(activeFile && activeFile.toLowerCase().endsWith('.tex') && activePdf);
   const pdfToCode = document.getElementById('btn-pdf-to-code') as HTMLButtonElement | null;
   if (pdfToCode) pdfToCode.disabled = !(pendingPdfTarget && activePdf);
+  required<HTMLButtonElement>('btn-save-pdf').disabled = !activePdf;
+}
+
+/** Saves the PDF in the preview where the user wants it, even while a compile is writing a new one. */
+async function downloadPdf(): Promise<void> {
+  try {
+    const bytes = await getPdfData();
+    if (!bytes || !activePdf) return;
+    const saved = await window.aktext.savePdf(fileName(activePdf), bytes);
+    if (saved) toast(`Saved ${saved}`, 'info', 5000);
+  } catch (error) {
+    toast(`Could not save the PDF: ${messageFor(error)}`, 'error', 6000);
+  }
 }
 
 // ── SyncTeX ──────────────────────────────────────────────────────────────────
@@ -707,6 +825,11 @@ function showContextMenu(x: number, y: number, node: FileNode, createOnly = fals
   contextFile = node;
   // The project folder itself cannot be renamed or deleted from here.
   contextMenu.classList.toggle('create-only', createOnly || node.path === project?.path);
+  const compile = contextMenu.querySelector<HTMLButtonElement>('[data-action="compile"]');
+  if (compile) {
+    compile.hidden = createOnly || !(node.isDirectory || isTex(node.name));
+    compile.textContent = node.isDirectory ? 'Compile Folder' : 'Compile';
+  }
   contextMenu.style.left = `${x}px`;
   contextMenu.style.top = `${y}px`;
   contextMenu.style.display = 'block';
@@ -721,6 +844,7 @@ async function executeContextAction(action: string): Promise<void> {
   const node = contextFile;
   hideContextMenu();
   if (!node || !project) return;
+  if (action === 'compile') await compileDocument(node);
   if (action === 'new' || action === 'new-folder') {
     const folder = node.isDirectory ? node.path : node.path.replace(/[\\/][^\\/]*$/, '');
     await createEntry(action === 'new' ? 'file' : 'folder', folder);
@@ -775,7 +899,7 @@ async function createEntry(kind: 'file' | 'folder', directory: string): Promise<
 /** Point everything that is open at the new path of a renamed file or folder. */
 function moveOpenFiles(from: string, to: string): void {
   const moved = (filePath: string): string => isWithin(filePath, from) ? to + filePath.slice(from.length) : filePath;
-  const edits = [...unsaved];
+  const [edits, locked] = [[...unsaved], [...readOnly]];
   openFiles.splice(0, openFiles.length, ...openFiles.map(moved));
   for (const texts of [fileContents, onDisk]) {
     const entries = [...texts];
@@ -784,11 +908,16 @@ function moveOpenFiles(from: string, to: string): void {
   }
   unsaved.clear();
   edits.forEach((filePath) => unsaved.add(moved(filePath)));
+  readOnly.clear();
+  locked.forEach((filePath) => readOnly.add(moved(filePath)));
   if (activeFile) activeFile = moved(activeFile);
+  if (activeDocument) activeDocument = moved(activeDocument);
   if (activePdf) activePdf = moved(activePdf);
+  movePdfTab(moved);
 }
 
 async function renameEntry(node: FileNode): Promise<void> {
+  const wasPdf = activeFile !== null && isPdf(activeFile);
   const renamed = await askUntilAccepted({
     title: node.isDirectory ? 'Rename folder' : 'Rename file',
     hint: 'Commands such as \\input that use the old name are not changed.',
@@ -811,11 +940,26 @@ async function renameEntry(node: FileNode): Promise<void> {
   });
   if (!renamed) return;
   await saveActiveFile(); // a save that came due during the rename still had the old path
-  if (activeFile) setActivePath(`${fileName(activeFile)} — AKTeX`);
+  // Another ending can turn a picture into text or a PDF, or back.
+  const showsOther = (open: string): boolean => open === activeFile && isViewOnly(open) && isPdf(open) !== wasPdf;
+  for (const filePath of openFiles.filter((open) => (isViewOnly(open) === fileContents.has(open) || showsOther(open)) && !unsaved.has(open))) {
+    fileContents.delete(filePath);
+    onDisk.delete(filePath);
+    if (filePath !== activeFile) continue;
+    if (isViewOnly(filePath) || await loadText(filePath)) {
+      activeFile = null;
+      await activateFile(filePath);
+    } else {
+      await closeFile(filePath);
+    }
+  }
+  if (activeFile) {
+    setActivePath(`${fileName(activeFile)} — AKTeX`);
+    setEditorMode(modeOf(activeFile)); // notes.md can have become notes.tex
+  }
   renderTabs();
   revealInTree(activeFile && isWithin(activeFile, renamed) ? activeFile : renamed);
   await refreshProject();
-  void refreshOutlineNow();
 }
 
 // ── Tool actions ─────────────────────────────────────────────────────────────
@@ -839,14 +983,17 @@ function formulaAtSelection(): Formula | null {
 
 /**
  * Loads the packages that inserted LaTeX needs and the document does not have, so
- * the user never has to. They go into the file with the \begin{document}.
+ * the user never has to. They go into the file with the \begin{document} of the
+ * document that the file in front belongs to.
  */
 function ensurePackages(latex: string): void {
   if (missingPackages(latex, '').length === 0) return;
   // In turn with the saves, because this may write the main file.
   saving = saving.then(async () => {
+    // Never fails the chain: the saves after it would stop too.
+    await refreshDocument().catch((error) => addLog(`Could not look for the document again: ${messageFor(error)}`, 'error'));
     const text = getEditorContent();
-    const main = project?.mainFile ? knownPath(project.mainFile) : null;
+    const main = activeDocument;
     const ownClass = activeFile && documentStart(text) !== null ? documentClass(text) : null;
     const files = new Set<string>();
     if (activeFile && ownClass !== null && ownClass !== 'subfiles') files.add(activeFile);
@@ -858,15 +1005,10 @@ function ensurePackages(latex: string): void {
 
 /** Only for `ensurePackages`: must run between the saves. */
 async function addPackages(filePath: string, latex: string): Promise<void> {
-  const readOpen = async (file: string): Promise<string> => {
-    const known = knownPath(file);
-    if (known === activeFile) return getEditorContent();
-    return unsaved.has(known) ? fileContents.get(known) ?? '' : window.aktext.readFile(known);
-  };
   let names: string[] = [];
   try {
-    const source = await readOpen(filePath);
-    const readOwn = async (file: string): Promise<string> => (findInTree(file) ? readOpen(file) : ''); // skips LaTeX's own packages
+    const source = await currentText(filePath);
+    const readOwn = async (file: string): Promise<string> => (findInTree(file) ? currentText(file) : ''); // skips LaTeX's own packages
     const preamble = await readPreamble(source, filePath.replace(/[\\/][^\\/]*$/, ''), readOwn);
     names = missingPackages(latex, preamble);
     if (names.length === 0) return;
@@ -937,14 +1079,53 @@ function applyStyle(style: TextStyle): void {
   else toast(problem, 'error');
 }
 
-function openInsertImage(): void {
+function openInsertImage(target: InsertTarget): void {
   openImageInserter({
+    ...target,
     projectPath: project?.path ?? null,
+    documentFolder: activeDocument?.replace(/[\\/][^\\/]*$/, '') ?? null,
     onInsert: (latex) => {
-      insertGenerated(latex);
+      target.onInsert(latex);
       void refreshProject(); // the image was copied into figures/
     },
   });
+}
+
+const INSERT_TOOLS: Record<InsertionKind, (target: InsertTarget) => void> = {
+  table: openTableGenerator,
+  plot: openPlotGenerator,
+  code: openCodeGenerator,
+  image: openInsertImage,
+};
+
+/** Opens what is at the cursor again in the tool that made it. */
+function editInsertion(): void {
+  const text = getEditorContent();
+  const offset = getCursorOffset();
+  const block = findInsertion(text, offset);
+  // Also right after a formula, where the cursor is once it is inserted.
+  const range = block ?? findMathAt(text, offset) ?? findMathAt(text, text.slice(0, offset).replace(/\n$/, '').length - 1);
+  if (!range) {
+    toast('Put the cursor in a table, plot, code box, image or formula first.');
+    return;
+  }
+  const original = text.slice(range.from, range.to);
+  const target: InsertTarget = {
+    original,
+    onInsert: (latex) => {
+      // The file can have been loaded again while the dialog was open.
+      const now = getEditorContent();
+      const from = now.startsWith(original, range.from) ? range.from : now.indexOf(original);
+      if (from >= 0) replaceText(from, from + original.length, latex);
+      else {
+        insertBlockAtCursor(latex);
+        toast('The file changed meanwhile, so this was added at the cursor instead.', 'info', 6000);
+      }
+      ensurePackages(latex);
+    },
+  };
+  if (block) INSERT_TOOLS[block.kind](target);
+  else openFormulaEditor(target);
 }
 
 // ── UI wiring ────────────────────────────────────────────────────────────────
@@ -967,6 +1148,18 @@ function wireUi(): void {
     const folder = getTargetFolder();
     if (folder) void createEntry('file', folder);
     else void openProject();
+  });
+  const buildFilesButton = required<HTMLButtonElement>('btn-build-files');
+  buildFilesButton.addEventListener('click', () => {
+    const root = projectRoot();
+    if (!root) {
+      toast('Open a project first.');
+      return;
+    }
+    toggleBuildFiles(buildFilesButton, root, {
+      onOpenFile: (filePath) => { void (isPdf(filePath) ? openCompiledPdf(filePath) : openFile(filePath)); },
+      onContextMenu: (event, node) => showContextMenu(event.clientX, event.clientY, node),
+    });
   });
   const addButton = required<HTMLButtonElement>('btn-tree-new');
   addButton.addEventListener('click', (event) => {
@@ -994,6 +1187,7 @@ function wireUi(): void {
 
   required<HTMLButtonElement>('btn-code-to-pdf').addEventListener('click', syncSelectionToPdf);
   required<HTMLButtonElement>('btn-pdf-to-code').addEventListener('click', syncPdfToCode);
+  required<HTMLButtonElement>('btn-save-pdf').addEventListener('click', () => { void downloadPdf(); });
 
   required<HTMLButtonElement>('btn-editor-undo').addEventListener('click', () => { undo(); editor.focus(); });
   required<HTMLButtonElement>('btn-editor-redo').addEventListener('click', () => { redo(); editor.focus(); });
@@ -1003,10 +1197,11 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-formula-viewer').addEventListener('click', (event) => {
     openFormulaViewer(formulaAtSelection(), event.currentTarget as HTMLElement);
   });
-  required<HTMLButtonElement>('btn-image').addEventListener('click', openInsertImage);
-  required<HTMLButtonElement>('btn-table').addEventListener('click', () => openTableGenerator(insertGenerated));
-  required<HTMLButtonElement>('btn-plot').addEventListener('click', () => openPlotGenerator(insertGenerated));
-  required<HTMLButtonElement>('btn-code').addEventListener('click', () => openCodeGenerator(insertGenerated));
+  required<HTMLButtonElement>('btn-image').addEventListener('click', () => openInsertImage({ onInsert: insertGenerated }));
+  required<HTMLButtonElement>('btn-table').addEventListener('click', () => openTableGenerator({ onInsert: insertGenerated }));
+  required<HTMLButtonElement>('btn-plot').addEventListener('click', () => openPlotGenerator({ onInsert: insertGenerated }));
+  required<HTMLButtonElement>('btn-code').addEventListener('click', () => openCodeGenerator({ onInsert: insertGenerated }));
+  required<HTMLButtonElement>('btn-edit').addEventListener('click', editInsertion);
   required<HTMLButtonElement>('btn-style').addEventListener('click', (event) => {
     toggleStylePanel(event.currentTarget as HTMLElement, applyStyle);
   });
@@ -1024,15 +1219,22 @@ function wireUi(): void {
   });
 
   document.addEventListener('click', hideContextMenu);
-  window.addEventListener('focus', reloadIfChanged);
+  window.addEventListener('focus', () => {
+    reloadIfChanged();
+    // Another program may have made it again.
+    if (activeFile && isImage(activeFile)) void showImage(activeFile);
+    if (activeFile && isPdf(activeFile)) void showPdfTab(activeFile);
+  });
   document.addEventListener('keydown', (event) => {
     if (!home.hidden) return; // these all act on the workspace behind the homepage
     if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); void compileDocument(); }
     if (event.ctrlKey && event.key.toLowerCase() === 's') { event.preventDefault(); void saveActiveFile(); }
     if (event.ctrlKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openFind(); }
-    if (event.ctrlKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); updatePdfInfo(zoomIn()); }
-    if (event.ctrlKey && event.key === '-') { event.preventDefault(); updatePdfInfo(zoomOut()); }
-    if (event.ctrlKey && event.key === '0') { event.preventDefault(); updatePdfInfo(resetZoom()); }
+    // With a PDF in front, these keys are for that one instead of the preview.
+    const inTab = activeFile !== null && isPdf(activeFile);
+    if (event.ctrlKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); if (inTab) zoomPdfTab(1); else updatePdfInfo(zoomIn()); }
+    if (event.ctrlKey && event.key === '-') { event.preventDefault(); if (inTab) zoomPdfTab(-1); else updatePdfInfo(zoomOut()); }
+    if (event.ctrlKey && event.key === '0') { event.preventDefault(); if (inTab) zoomPdfTab(0); else updatePdfInfo(resetZoom()); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); syncSelectionToPdf(); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); syncPdfToCode(); }
     if (event.key === 'Escape') hideContextMenu();

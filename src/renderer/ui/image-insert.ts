@@ -4,14 +4,17 @@
 // process so the generated LaTeX uses a portable relative path. A blob URL is
 // used for the local preview; the CSP explicitly allows `blob:` images.
 
+import { changedLine, inBraces, readFloat } from '../editor/insertions';
+import { InsertTarget, refuseOriginal } from './insert-dialog';
 import { toast } from './toast';
 
-export interface ImageInsertOptions {
+export interface ImageInsertOptions extends InsertTarget {
   projectPath: string | null;
-  onInsert: (latex: string) => void;
+  /** LaTeX looks for pictures from the folder of the document. */
+  documentFolder: string | null;
 }
 
-function mimeFor(name: string): string {
+export function mimeFor(name: string): string {
   const extension = name.split('.').pop()?.toLowerCase();
   switch (extension) {
     case 'jpg':
@@ -48,7 +51,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
   overlay.innerHTML = `
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="image-inserter-title">
       <div class="dialog-head">
-        <h2 id="image-inserter-title">Insert Image</h2>
+        <h2 id="image-inserter-title">${options.original === undefined ? 'Insert' : 'Edit'} Image</h2>
         <span class="dialog-sub">Copied into the project</span>
         <button class="dialog-close" type="button" aria-label="Close image dialog">
           <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-close"></use></svg>
@@ -97,8 +100,8 @@ export function openImageInserter(options: ImageInsertOptions): void {
       <div class="dialog-foot">
         <button class="btn secondary" type="button" data-image-action="cancel">Cancel</button>
         <span class="foot-spacer"></span>
-        <button class="btn secondary" type="button" data-image-action="graphic" disabled>Insert graphic only</button>
-        <button class="btn primary" type="button" data-image-action="insert" disabled>Insert</button>
+        <button class="btn secondary" type="button" data-image-action="graphic" disabled${options.original === undefined ? '' : ' hidden'}>Insert graphic only</button>
+        <button class="btn primary" type="button" data-image-action="insert" disabled>${options.original === undefined ? 'Insert' : 'Update'}</button>
       </div>
     </div>`;
 
@@ -117,6 +120,8 @@ export function openImageInserter(options: ImageInsertOptions): void {
   if (!drop || !meta || !widthInput || !placement || !caption || !label || !figureCheck || !centerCheck || !insertButton || !graphicButton) return;
 
   let sourcePath: string | null = null;
+  /** The path in the LaTeX being edited, until another image is chosen. */
+  let keptPath: string | null = null;
   let previewUrl: string | null = null;
 
   const close = (): void => {
@@ -137,22 +142,27 @@ export function openImageInserter(options: ImageInsertOptions): void {
     graphicButton.disabled = !enabled;
   };
 
+  const showPreview = async (filePath: string, name: string): Promise<void> => {
+    const data = await window.aktext.readBinaryFile(filePath);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    const bytes = new Uint8Array(data);
+    previewUrl = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mimeFor(name) }));
+
+    drop.classList.add('has-image');
+    drop.innerHTML = '';
+    const image = document.createElement('img');
+    image.src = previewUrl;
+    image.alt = name;
+    drop.appendChild(image);
+  };
+
   const choose = async (): Promise<void> => {
     try {
       const picked = await window.aktext.pickImage();
       if (!picked) return;
+      await showPreview(picked.path, picked.name);
       sourcePath = picked.path;
-      const data = await window.aktext.readBinaryFile(picked.path);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      const bytes = new Uint8Array(data);
-      previewUrl = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mimeFor(picked.name) }));
-
-      drop.classList.add('has-image');
-      drop.innerHTML = '';
-      const image = document.createElement('img');
-      image.src = previewUrl;
-      image.alt = picked.name;
-      drop.appendChild(image);
+      keptPath = null;
 
       const base = picked.name.replace(/\.[^.]+$/, '');
       if (label && !label.value.trim()) label.value = `fig:${sanitizeLabel(base)}`;
@@ -165,7 +175,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
   };
 
   const buildLatex = (wrapInFigure: boolean, relative: string): string => {
-    if (!sourcePath || !relative) return '';
+    if (!relative) return '';
     const width = normalizeWidth(widthInput.value);
     const include = `\\includegraphics[width=${width}]{${relative}}`;
     if (!wrapInFigure) return include;
@@ -183,23 +193,24 @@ export function openImageInserter(options: ImageInsertOptions): void {
   };
 
   const doInsert = async (wrapInFigure: boolean): Promise<void> => {
-    if (!sourcePath) {
+    if (!sourcePath && !keptPath) {
       await choose();
       if (!sourcePath) return;
     }
     try {
-      const imported = await window.aktext.importImage(sourcePath, options.projectPath);
-      if (!imported) {
+      const imported = keptPath || !sourcePath ? null : await window.aktext.importImage(sourcePath, options.projectPath, options.documentFolder);
+      const relativePath = keptPath ?? imported?.relativePath;
+      if (!relativePath) {
         toast('Open a project before inserting an image.', 'error');
         return;
       }
-      const latex = buildLatex(wrapInFigure, imported.relativePath);
+      const latex = buildLatex(wrapInFigure, relativePath);
       if (!latex) {
         toast('Could not build the LaTeX snippet.', 'error');
         return;
       }
       options.onInsert(latex);
-      toast(`Inserted ${imported.relativePath}`);
+      toast(`${options.original === undefined ? 'Inserted' : 'Updated'} ${relativePath}`);
       close();
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'error');
@@ -219,18 +230,45 @@ export function openImageInserter(options: ImageInsertOptions): void {
   });
   overlay.querySelector('[data-image-action="cancel"]')?.addEventListener('click', close);
   overlay.querySelector('.dialog-close')?.addEventListener('click', close);
-  insertButton.addEventListener('click', () => { void doInsert(true); });
+  insertButton.addEventListener('click', () => { void doInsert(figureCheck.checked); });
   graphicButton.addEventListener('click', () => { void doInsert(false); });
   overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
 
-  figureCheck.addEventListener('change', () => {
+  const showWrapped = (): void => {
     const wrapped = figureCheck.checked;
     caption.disabled = !wrapped;
     label.disabled = !wrapped;
     placement.disabled = !wrapped;
     centerCheck.disabled = !wrapped;
-  });
+  };
+  figureCheck.addEventListener('change', showWrapped);
 
   document.addEventListener('keydown', onKeyDown, true);
-  void choose();
+  if (options.original === undefined) {
+    void choose();
+    return;
+  }
+
+  const { original } = options;
+  const graphic = /\\includegraphics\[width=([^\]]*)\]\{([^}]*)\}/.exec(original);
+  const float = readFloat(original);
+  figureCheck.checked = original.startsWith('\\begin{figure}');
+  centerCheck.checked = original.includes('\\centering');
+  if (figureCheck.checked) placement.value = float.placement.slice(1, -1);
+  // This dialog keeps the caption exactly as it is typed.
+  caption.value = original.split('\n').map((line) => inBraces(line.trim(), '\\caption')).find((found) => found !== null) ?? '';
+  label.value = float.label;
+  widthInput.value = graphic?.[1] ?? '';
+  keptPath = graphic?.[2] ?? '';
+  const changed = changedLine(original, buildLatex(figureCheck.checked, keptPath));
+  if (changed !== null) {
+    close();
+    refuseOriginal('Image', changed);
+    return;
+  }
+  showWrapped();
+  setEnabled(true);
+  meta.textContent = keptPath;
+  const absolutePath = `${options.documentFolder ?? options.projectPath}/${keptPath}`;
+  void showPreview(absolutePath, keptPath).catch(() => { meta.textContent = `${keptPath} (AKTeX cannot find this file)`; });
 }

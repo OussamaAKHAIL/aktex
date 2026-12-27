@@ -1,4 +1,5 @@
 // AKTeX — Electron main process and local project IPC.
+import { isUtf8 } from 'buffer';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -23,6 +24,7 @@ interface ProjectPayload {
 }
 
 type CreateResult = { path: string } | { error: string };
+type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
 
 /** Goes into public bug reports, so it never holds a path, a file name or a user name. */
 interface AboutDetails {
@@ -51,6 +53,9 @@ const NEW_DOCUMENT = `\\documentclass{article}
 
 \\end{document}
 `;
+
+/** Larger files would freeze the editor. */
+const LARGEST_TEXT = 20 * 1024 * 1024;
 
 /** Never listed in the project tree. */
 const HIDDEN_ENTRIES = ['node_modules', '.git', 'dist', 'release'];
@@ -461,9 +466,13 @@ function registerIpc(): void {
   ipcMain.handle('project:current', async (): Promise<ProjectPayload | null> => currentProject ? openProject(currentProject) : null);
 
   ipcMain.handle('file:read', async (_event, filePath: string): Promise<string> => fs.promises.readFile(filePath, 'utf8'));
-  ipcMain.handle('file:open', async (_event, data: { path: string } | string): Promise<string> => {
-    const target = typeof data === 'string' ? data : data.path;
-    return fs.promises.readFile(target, 'utf8');
+  // For a tab. Any format opens, as long as it really is text.
+  ipcMain.handle('file:open', async (_event, filePath: string): Promise<OpenedFile> => {
+    if ((await fs.promises.stat(filePath)).size > LARGEST_TEXT) return { error: 'it is larger than 20 MB' };
+    const bytes = await fs.promises.readFile(filePath);
+    if (['fffe', 'feff'].includes(bytes.subarray(0, 2).toString('hex'))) return { error: 'it is saved as UTF-16. Save it as UTF-8 in Notepad, then open it again' };
+    if (bytes.includes(0)) return { error: 'it is not text, a picture or a PDF' };
+    return { text: bytes.toString('utf8'), isUtf8: isUtf8(bytes) };
   });
   ipcMain.handle('file:read-binary', async (_event, filePath: string): Promise<Uint8Array> => {
     const buffer = await fs.promises.readFile(filePath);
@@ -472,10 +481,12 @@ function registerIpc(): void {
   // `known` is the text AKTeX last saw on disk. When another program changed it
   // and the user prefers that version, nothing is written and it is returned.
   ipcMain.handle('file:save', async (_event, data: { path: string; content: string; known: string }): Promise<string | null> => {
-    const current = await fs.promises.readFile(data.path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return data.known; // deleted: write it again
+    const bytes = await fs.promises.readFile(data.path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return Buffer.from(data.known); // deleted: write it again
       throw error; // unreadable is not the same as unchanged
     });
+    if (!isUtf8(bytes)) throw new Error('it is not saved as UTF-8, so writing it would damage its accents');
+    const current = bytes.toString('utf8');
     if (current !== data.known && current !== data.content && await prefersOutsideVersion(data.path)) return current;
     await fs.promises.writeFile(data.path, data.content, 'utf8');
     return null;
@@ -502,6 +513,15 @@ function registerIpc(): void {
     return true;
   });
 
+  ipcMain.handle('pdf:save', async (_event, data: { name: string; bytes: Uint8Array }): Promise<string | null> => {
+    const options = { title: 'Download PDF', defaultPath: path.join(app.getPath('downloads'), data.name), filters: [{ name: 'PDF', extensions: ['pdf'] }] };
+    const window = getWindow();
+    const result = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options));
+    if (result.canceled || !result.filePath) return null;
+    await fs.promises.writeFile(result.filePath, data.bytes);
+    return result.filePath;
+  });
+
   ipcMain.handle('image:pick', async (): Promise<{ path: string; name: string } | null> => {
     const result = await dialog.showOpenDialog({
       title: 'Insert image',
@@ -517,21 +537,23 @@ function registerIpc(): void {
 
   ipcMain.handle('image:import', async (
     _event,
-    data: { sourcePath: string; projectPath: string | null },
+    data: { sourcePath: string; projectPath: string | null; documentFolder: string | null },
   ): Promise<{ absolutePath: string; relativePath: string } | null> => {
     if (!data.projectPath) return null;
     const source = path.resolve(data.sourcePath);
     if (!fs.existsSync(source)) throw new Error('The selected image no longer exists.');
+    // LaTeX looks for pictures from the folder of the document, which can be inside the project.
+    const documentFolder = data.documentFolder ?? data.projectPath;
 
     const relativeToProject = path.relative(data.projectPath, source);
     if (relativeToProject && !relativeToProject.startsWith('..') && !path.isAbsolute(relativeToProject)) {
       return {
         absolutePath: source,
-        relativePath: relativeToProject.replace(/\\/g, '/'),
+        relativePath: path.relative(documentFolder, source).replace(/\\/g, '/'),
       };
     }
 
-    const figures = path.join(data.projectPath, 'figures');
+    const figures = path.join(documentFolder, 'figures');
     await fs.promises.mkdir(figures, { recursive: true });
     const base = path.basename(source).replace(/[^a-zA-Z0-9._-]+/g, '-');
     const extension = path.extname(base);
@@ -545,7 +567,7 @@ function registerIpc(): void {
     await fs.promises.copyFile(source, target);
     return {
       absolutePath: target,
-      relativePath: path.relative(data.projectPath, target).replace(/\\/g, '/'),
+      relativePath: path.relative(documentFolder, target).replace(/\\/g, '/'),
     };
   });
 
@@ -789,6 +811,27 @@ async function runSmokeTest(): Promise<void> {
       return window.__aktexEditorView.state.doc.toString();
     })()
   `);
+  // Opened again in its own tool and updated, everything inserted must stay as it was.
+  const edited: { opened: string[]; text: string } = await testWin.webContents.executeJavaScript(`
+    (() => {
+      const view = window.__aktexEditorView;
+      const opened = [];
+      const end = view.state.doc.length;
+      const formula = '\\n\\\\begin{align*} a &= b \\\\\\\\ c &= d \\\\end{align*}';
+      view.dispatch({ changes: { from: end, insert: formula }, selection: { anchor: end + 5 } });
+      document.getElementById('btn-edit').click();
+      document.querySelector('[data-formula-action="insert"]').click();
+      if (!view.state.doc.toString().endsWith(formula)) opened.push(view.state.doc.toString().slice(end));
+      view.dispatch({ changes: { from: end, to: view.state.doc.length } });
+      for (const start of ['begin{table}', 'begin{figure}', 'begin{lstlisting}']) {
+        view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(start) } });
+        document.getElementById('btn-edit').click();
+        opened.push(document.querySelector('#insert-title')?.textContent ?? 'nothing');
+        document.querySelector('[data-insert]')?.click();
+      }
+      return { opened, text: view.state.doc.toString() };
+    })()
+  `);
   const about: { details: AboutDetails; aktex: string; packages: string } = await testWin.webContents.executeJavaScript(`
     (async () => ({
       details: await window.aktext.aboutDetails(),
@@ -806,6 +849,10 @@ async function runSmokeTest(): Promise<void> {
   }
   if (!inserted.includes('{2*x*sin(x)};') || !inserted.includes("{é}{{\\'{e}}}1") || !inserted.includes('\\textbf{}')) {
     throw new Error('The plot, code or style tool inserted the wrong LaTeX: ' + inserted);
+  }
+
+  if (edited.opened.join() !== 'Edit Table,Edit Plot,Edit Code' || edited.text !== inserted) {
+    throw new Error('Editing what was inserted opened or changed the wrong thing: ' + JSON.stringify(edited));
   }
 
   if (!windowState.hasAktext || !windowState.hasEditor || !windowState.hasPdfPane

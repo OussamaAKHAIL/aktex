@@ -390,7 +390,8 @@
       margin-left: auto;
     }
 
-    .panel-header .icon-btn + .panel-count {
+    .panel-header .icon-btn + .panel-count,
+    .panel-header .icon-btn + .icon-btn {
       margin-left: 0;
     }
 
@@ -660,7 +661,8 @@
       color: var(--accent-bright);
     }
 
-    .code-tool:disabled {
+    .code-tool:disabled,
+    .code-tool[inert] {
       opacity: .26;
       cursor: not-allowed;
     }
@@ -693,6 +695,25 @@
       flex: 1;
       overflow: hidden;
       user-select: text;
+    }
+
+    /* A picture opened from the project. The light squares show what is transparent. */
+    #image-preview:not([hidden]) {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+    }
+
+    #image-preview img {
+      min-height: 0;
+      max-width: 100%;
+      object-fit: contain;
+      background: repeating-conic-gradient(#e4e4e4 0 25%, #fff 0 50%) 0 0 / 16px 16px;
     }
 
     .cm-editor {
@@ -865,6 +886,22 @@
       z-index: 1;
       background: #fff;
     }
+
+    /* A PDF of the project in the editor pane. */
+    #pdf-tab { gap: 14px; scrollbar-gutter: stable; }
+    #pdf-tab[hidden] { display: none; }
+    #pdf-tab .hint { margin: auto; color: var(--text-primary); font-size: 12px; }
+    .pdf-tab-page {
+      flex: none;
+      position: relative;
+      margin: 0 auto;
+      overflow: hidden;
+      background: #fff;
+      color: #b33;
+      font-size: 11px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, .45);
+    }
+    .pdf-tab-page canvas { display: block; width: 100%; height: 100%; }
 
     .pdf-page-placeholder {
       position: absolute;
@@ -1045,7 +1082,7 @@
     #context-menu {
       position: fixed;
       display: none;
-      z-index: 300;
+      z-index: 660; /* above the list of build files */
       width: 150px;
       padding: 4px;
       background: #1e1e1e;
@@ -1513,6 +1550,7 @@
     }
 
     .hint.error { color: var(--log-error); }
+    .btn[hidden] { display: none; }
 
     /* Table generator and symbol picker */
     .table-scroll { overflow: auto; max-height: 42vh; margin-bottom: 12px; }
@@ -1534,6 +1572,23 @@
     .tool-panel { display: flex; flex-direction: column; }
     .tool-panel-body { overflow: auto; padding: 4px 12px 12px; }
     .tool-panel-body h3 { margin: 10px 0 6px; color: var(--text-muted); font: 600 11px var(--font-ui); }
+    .build-file {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+      padding: 5px 6px;
+      border: 0;
+      border-radius: 4px;
+      background: none;
+      color: var(--text-muted);
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .build-file:hover { background: var(--bg-active); color: var(--text-primary); }
+    .build-file span { overflow-wrap: anywhere; }
+    #build-files .hint { padding: 8px 0 2px; }
     #style-panel .snippet-btn { font-family: var(--font-ui); }
     .color-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; cursor: pointer; }
     .color-btn:hover { border-color: var(--text-primary); }
@@ -1840,6 +1895,9 @@
               <svg class="ak-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-folder"></use></svg>
               Project
             </span>
+            <button class="icon-btn" id="btn-build-files" title="Logs and other files made by LaTeX" aria-label="Logs and other files made by LaTeX" aria-haspopup="true">
+              <svg class="ak-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-log-files"></use></svg>
+            </button>
             <button class="icon-btn" id="btn-tree-new" title="New file or folder" aria-label="New file or folder" aria-haspopup="true">
               <svg class="ak-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-plus"></use></svg>
             </button>
@@ -1907,7 +1965,7 @@
           <button class="code-tool" id="btn-code" data-tool="code" title="Insert code" aria-label="Insert code">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-code"></use></svg>
           </button>
-          <button class="code-tool" data-tool="edit" title="Inline edit — coming in a future update" aria-label="Inline edit (coming soon)" disabled>
+          <button class="code-tool" id="btn-edit" data-tool="edit" title="Edit the table, plot, code, image or formula at the cursor" aria-label="Edit the table, plot, code, image or formula at the cursor">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-edit"></use></svg>
           </button>
           <button class="code-tool" id="btn-image" data-tool="image" title="Insert image" aria-label="Insert image">
@@ -1939,6 +1997,8 @@
         </div>
 
         <div id="editor"></div>
+        <div class="pdf-scroll" id="pdf-tab" hidden></div>
+        <div id="image-preview" hidden><img alt="" /><p class="hint"></p></div>
       </section>
 
       <div class="splitter vertical" id="editor-pdf-splitter" role="separator" tabindex="0" aria-label="Resize code and PDF panes"></div>
@@ -1960,6 +2020,9 @@
           </button>
           <span class="pdf-page-info" id="pdf-page-info"></span>
           <span class="pdf-sync-hint" id="pdf-sync-hint"></span>
+          <button class="icon-btn" id="btn-save-pdf" title="Download PDF" aria-label="Download PDF" disabled>
+            <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-export"></use></svg>
+          </button>
           <button id="btn-pdf-to-code" title="Sync PDF to code — click a PDF position first, then this button" disabled>
             <svg class="ak-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-sync-pdf"></use></svg>
             <span>To code</span>
@@ -1994,6 +2057,7 @@
   </div>
 
   <div id="context-menu">
+    <button class="context-action" data-action="compile">Compile</button>
     <button class="context-action" data-action="new">New File</button>
     <button class="context-action" data-action="new-folder">New Folder</button>
     <button class="context-action" data-action="rename">Rename</button>

@@ -1,9 +1,9 @@
 # AKTeX — Project Handoff
 
-> **Current version:** v0.2.0 (2026-12-25), built locally, **not committed yet**
-> **Last commit:** `2f85567 v0.1.2`
+> **Current version:** v0.2.0 (2026-12-25), commit `220c7ef`
+> **Not released yet:** the fixes under “Unreleased” in `CHANGELOG.md` (2026-12-27)
 > **Status:** working Electron desktop app + Windows NSIS installer, verified
-> locally. Everything since v0.1.2 is uncommitted on the branch `test`.
+> locally. Work happens on the branch `test`.
 > **Platform:** Windows 10/11 x64 · **License:** MIT
 > **Local-only agent guides:** `AGENTS.md` / `CLAUDE.md` (ignored by Git)
 
@@ -53,8 +53,11 @@ aktex/
 │       │   ├── editor.ts       # CodeMirror 6, wrapping, selection/insert helpers
 │       │   ├── latex-lang.ts   # LaTeX language support + autocomplete
 │       │   ├── math.ts         # find formulas in source, prepare them for KaTeX
+│       │   ├── documents.ts    # which document a file or folder belongs to
+│       │   ├── insertions.ts   # LaTeX of the insert tools: from typed text, and back
 │       │   └── packages.ts     # which packages inserted LaTeX needs, where to load them
 │       ├── pdf/viewer.ts       # pdf.js viewer (lazy, DPR, zoom, highlights)
+│       ├── pdf/pdf-tab.ts      # a PDF of the project in a tab, separate from the preview
 │       ├── pdf/text-selection.ts # drag-to-select in the PDF text layer
 │       └── ui/
 │           ├── icons.ts        # inline SVG sprite (supplied icon set + extras)
@@ -65,6 +68,8 @@ aktex/
 │           ├── settings.ts     # settings dialog (LaTeX compiler)
 │           ├── about.ts        # About AKTeX, at the bottom of Settings
 │           ├── filetree.ts     # project tree: open/closed folders, target folder
+│           ├── build-files.ts  # list of the files made by LaTeX
+│           ├── image-preview.ts # pictures in a tab
 │           ├── name-prompt.ts  # small “type a name” dialog
 │           ├── formula.ts      # formula editor/viewer/hover (KaTeX)
 │           ├── image-insert.ts # image picker + figure builder
@@ -216,7 +221,23 @@ Generated/ignored: `dist/`, `release/`, `node_modules/`, `.npm-cache/`,
 - **Docs**: README/CHANGELOG/AGENTS updated; debug flags extended
   (`--open-tex=`, `--sync-multi`, `--dump-state`) for verification.
 
-### Version 0.2.0 (not committed yet)
+### After 0.2.0 (unreleased, 2026-12-27)
+
+- **Compile target**: `findMainTex` in main always chose the same document, whatever tab
+  was open. `editor/documents.ts` now finds the document of the file in front: the one
+  that loads it, else itself, else the one in the nearest folder. It reads every `.tex`
+  file again on each tab switch and compile, and prefers unsaved text.
+- **Other formats**: `file:open` accepts any text; pictures and
+  PDFs have tabs without text (`isViewOnly`). Files that are not UTF-8 are read-only.
+- **Pencil**: `readTable`, `readPlot`, and the readers in `code-insert.ts` and
+  `image-insert.ts` turn LaTeX back into the dialog. No data is hidden in the source: the
+  block is parsed, built again and compared, and refused when a line differs.
+- **PDFs**: one next to a document (`.tex`) with the same name counts as made by LaTeX and
+  is not in the tree; the preview shows it when the project opens. The others open in the
+  code window (`pdf/pdf-tab.ts`).
+- **Build files** list, **Download PDF**, Arduino and text color, dark suggestions.
+
+### Version 0.2.0 (commit `220c7ef`)
 
 The full list is in `CHANGELOG.md`; the design is in section 4. In short:
 
@@ -264,6 +285,7 @@ The full list is in `CHANGELOG.md`; the design is in section 4. In short:
     `project:current`, `project:create`, `projects:list`, `projects:remove`,
     `project:export-zip`, `project:import-zip`
   - images: `image:pick`, `image:import`
+  - PDF: `pdf:save` (asks where, then writes the bytes of the preview)
   - synctex: `synctex:toPdf` (range payload), `synctex:pdfPosition`,
     `synctex:toEditor` both directions, `synctex:failed`
   - about: `about:details` (versions only, no paths or names), `about:license`,
@@ -280,7 +302,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 `suppressSave`/`saveTimer`, `outlineTimer/outlineEntries`, `errors`,
 `contextFile`, `pendingPdfTarget`, `pendingSyncText`.
 
-- `openFile` validates extension, reads content into `fileContents`, saves
+- `openFile` checks that the file is text, reads content into `fileContents`, saves
   active, pushes tab, activates; existing tab just activates.
 - `activateFile` saves active, reads cache/disk, `setEditorContent` under
   `suppressSave`, updates path/tabs/tree/outline, focuses.
@@ -294,7 +316,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
   `reloadIfChanged` reloads the file in front if it has no edits, as an undoable step,
   and inside the `saving` chain so it never reads a half-written file.
 - `openFile` from outline/synctex opens tabs too.
-- Compile targets project main file; active file saved first. Without a
+- Compile targets `activeDocument`; active file saved first. When a project opens without a
   `main.tex`, main picks the first `.tex` with a `\begin{document}`, else with a
   `\documentclass`, nearest the project folder first (`findMainTex`). Compile
   refreshes the project first, so this choice is up to date.
@@ -313,7 +335,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 - `renameEntry` waits its turn on the `saving` chain, then `moveOpenFiles` points
   tabs, contents, unsaved marks and the PDF at the new path. It refuses a name that
   another open tab already uses, since that tab may hold the only copy of its text.
-- Outline: root = `project.mainFile ?? activeFile`; `buildProjectOutline`
+- Outline: root = `activeDocument`; `buildProjectOutline`
   reader prefers `fileContents` for open files; click => openFile + reveal line.
 - Formula/image tool wiring; hover math preview listener on editor element;
   context menu; keyboard shortcuts (Ctrl+Enter compile, Ctrl+S save, Ctrl+F
@@ -434,6 +456,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 | `npm run dev` starts watchers but no window | `ELECTRON_RUN_AS_NODE=1` inherited; Chromium channel crash `0x80000003` in DSH | start-electron launcher clears env; DSH adds no-sandbox/disable-gpu/workspace user-data; `concurrently -k` |
 | Installer “Error opening file for writing … uninstallerIcon.ico / Uninstall AKTeX.exe”, “AKTeX cannot be closed” | running app holds files; read-only/locked old uninstaller; per-user AppData ACL | force-kill/clear-attributes NSIS hooks; per-machine installer (UAC); allowElevation |
 | CI packaging failed | `winCodeSign` extraction fails on Windows w/o symlink privilege; missing permissions; CI-only type install | `signAndEditExecutable: false`, pinned `@types/archiver@6.0.3`, `contents: write`, runner temp, `--publish never`, `afterPack` rcedit for icon |
+| AKTeX from the repo closes at once (`0x80000003`), or cannot write outside it (`I can't write on file`) | the repo folder has a Low integrity label, set by another tool, so `electron.exe` runs with very low rights | `icacls node_modules\electron /setintegritylevel "(OI)(CI)M"`; needed again when Electron is reinstalled |
 | PDF blurry | canvas at CSS scale only | render at DPR (min 1.5, max 2.5) and CSS-size display |
 | PDF cannot select text | single click armed SyncTeX wait on mouseup | click handler ignores drags >5 px / non-empty selection; only clean click marks |
 | Multi-line SyncTeX highlight fails | single text-layer match cannot span lines | use per-line SyncTeX boxes when sourceText contains `\n` |
@@ -445,7 +468,21 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 
 ---
 
-## 6. Verification performed (v0.2.0, 2026-12-25)
+## 6. Verification performed
+
+### Unreleased fixes (2026-12-27)
+
+- `npm run build` and the smoke test pass. The smoke test now also reopens a table, a
+  plot, a code box and an `align*` with the pencil, and checks that nothing changes.
+- 82 checks in the real app over the DevTools protocol, then 55 for the PDF tabs with the
+  earlier fixes checked again, and unit checks of
+  `documents.ts` and `insertions.ts`. The scripts were temporary (`.tmp-*`).
+- When two test windows cover each other, Chromium stops drawing the hidden one, and
+  checks fail for no real reason. `--disable-features=CalculateNativeWinOcclusion` avoids it.
+- Not verified: the save dialog of Download PDF and the file picker of Insert Image
+  (native windows), deleting a build file, and a packaged build.
+
+### v0.2.0 (2026-12-25)
 
 - `npm run build` and the smoke test pass with TeX Live 2026. The smoke test now also
   checks the settings file, the generators, and the About section.
@@ -523,7 +560,7 @@ Debug-only flags (see `AGENTS.md`): `--project`, `--screenshot`,
 - Windows code signing (SmartScreen warning currently).
 - More settings (font size, theme).
 - Implement disabled tool-strip tools: AI assistant, magic tools, reference
-  insertion, inline edit, settings, back/forward, overflow menu.
+  insertion, settings, back/forward, overflow menu.
 - Renaming a file or folder does not rewrite the `\input` lines that name it.
 - Offline OCR for “Recognize from Image” (currently placeholder).
 - Formula previews do not know the document's own `\newcommand` macros; hover
@@ -538,7 +575,8 @@ Debug-only flags (see `AGENTS.md`): `--project`, `--screenshot`,
 
 ## 10. Key commit references
 
-- `2f85567` `v0.1.2` — last commit; v0.2.0 is not committed yet
+- `220c7ef` `the v0.2.0`
+- `2f85567` `v0.1.2`
 - `30b0ade` `the version 0.1.1` — dev/installer/CI fixes + release
 - `c4474bd` `after the harness` — big UI/features batch
 - `03b00aa` `new assets checkpoint`

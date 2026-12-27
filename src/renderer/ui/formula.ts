@@ -2,12 +2,9 @@
 
 import katex from 'katex';
 import { Formula, parseDelimited } from '../editor/math';
+import { InsertTarget } from './insert-dialog';
 import { askName } from './name-prompt';
 import { escapeHtml, toast } from './toast';
-
-export interface FormulaToolsOptions {
-  onInsert: (latex: string) => void;
-}
 
 interface Snippet {
   latex: string;
@@ -257,12 +254,14 @@ function wrappedLatex(raw: string, block: boolean, environment: string | null): 
     // These are only parts of a formula; the others are complete ones.
     if (!['cases', 'pmatrix', 'bmatrix'].includes(environment)) return latex;
   }
-  return block || environment === 'display' ? `\\[\n${latex}\n\\]` : `$${latex}$`;
+  // A comment at the end would hide the closing $.
+  const end = /(?<!\\)%[^\n]*$/.test(latex) ? '\n$' : '$';
+  return block || environment === 'display' ? `\\[\n${latex}\n\\]` : `$${latex}${end}`;
 }
 
 // ── Formula editor ───────────────────────────────────────────────────────────
 
-export function openFormulaEditor(options: FormulaToolsOptions): void {
+export function openFormulaEditor(options: InsertTarget): void {
   const existing = document.getElementById('formula-editor-overlay');
   if (existing) {
     (existing.querySelector<HTMLTextAreaElement>('.formula-input'))?.focus();
@@ -321,7 +320,7 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
         <button class="btn secondary" type="button" data-formula-action="copy">Copy</button>
         <span class="foot-spacer"></span>
         <button class="btn secondary" type="button" data-formula-action="cancel">Cancel</button>
-        <button class="btn primary" type="button" data-formula-action="insert">Insert</button>
+        <button class="btn primary" type="button" data-formula-action="insert">${options.original === undefined ? 'Insert' : 'Update'}</button>
       </div>
     </div>`;
 
@@ -568,7 +567,22 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
   document.addEventListener('keydown', onKeyDown, true);
 
   renderCategories();
-  textarea.value = '';
+  if (options.original !== undefined) {
+    const formula = parseDelimited(options.original);
+    const environment = /^\\begin\{([a-zA-Z]+\*?)\}/.exec(options.original)?.[1];
+    if (environment && Array.from(envSelect.options).some((option) => option.value === environment)) {
+      envCheck.checked = true;
+      envSelect.disabled = false;
+      envSelect.value = environment;
+      textarea.value = formula?.body.trim() ?? options.original;
+    } else if (environment || !formula) {
+      textarea.value = options.original; // such as align*, which is kept whole
+    } else {
+      textarea.value = formula.body.trim();
+      styleBlock = formula.display;
+      overlay.querySelectorAll<HTMLInputElement>('input[name="formula-style"]').forEach((radio) => { radio.checked = (radio.value === 'block') === styleBlock; });
+    }
+  }
   updatePreview();
   textarea.focus();
   document.querySelector('#btn-formula-editor')?.classList.add('active');

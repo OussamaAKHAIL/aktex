@@ -1,6 +1,6 @@
 // AKTeX — CodeMirror 6 editor setup.
 
-import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import { Compartment, EditorState, Extension, Transaction } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -17,6 +17,7 @@ import {
   undo as cmUndo,
 } from '@codemirror/commands';
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import { language } from '@codemirror/language';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { latexCompletions, latexExtension } from './latex-lang';
 
@@ -37,6 +38,16 @@ export interface EditorCallbacks {
 
 let view: EditorView | null = null;
 const undoHistory = new Compartment();
+const fileMode = new Compartment();
+
+export interface FileMode {
+  isLatex: boolean;
+  isReadOnly: boolean;
+}
+
+function modeFor({ isLatex, isReadOnly }: FileMode): Extension {
+  return [isLatex ? latexExtension : [], EditorState.readOnly.of(isReadOnly)];
+}
 
 export function initEditor(
   container: HTMLElement,
@@ -53,9 +64,11 @@ export function initEditor(
       drawSelection(),
       dropCursor(),
       search({ top: true }),
-      keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...searchKeymap]),
-      autocompletion({ override: [latexCompletions] }),
-      latexExtension,
+      // Without Ctrl+Enter, which adds an empty line there: in AKTeX it compiles.
+      keymap.of([...defaultKeymap.filter(({ key }) => key !== 'Mod-Enter'), ...historyKeymap, ...completionKeymap, ...searchKeymap]),
+      fileMode.of(modeFor({ isLatex: true, isReadOnly: false })),
+      // Always loaded, because its timer can still run when another kind of file comes in front.
+      autocompletion({ override: [(context) => (context.state.facet(language) ? latexCompletions(context) : null)], icons: false }),
       EditorState.tabSize.of(2),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) callbacks.onChange?.(update.state.doc.toString());
@@ -90,7 +103,19 @@ export function initEditor(
         '.cm-panels.cm-panels-top': { borderBottom: '1px solid #2f2f2f' },
         '.cm-searchMatch': { backgroundColor: 'rgba(200,116,42,.3)', outline: '1px solid rgba(200,116,42,.5)' },
         '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'rgba(224,133,53,.45)' },
-      }),
+        '.cm-tooltip': {
+          overflow: 'hidden',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 'var(--radius)',
+          backgroundColor: 'var(--bg-surface)',
+          color: 'var(--text-primary)',
+          boxShadow: '0 12px 32px #000b',
+        },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul': { padding: '4px', fontFamily: 'var(--font-mono)', fontSize: '12px' },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: '4px', lineHeight: '1.5' },
+        '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'rgba(200,116,42,.32)', color: 'var(--text-primary)' },
+        '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-bright)' },
+      }, { dark: true }),
     ],
   });
 
@@ -119,14 +144,19 @@ export function getEditorContent(): string {
   return view?.state.doc.toString() ?? '';
 }
 
-export function setEditorContent(content: string): void {
+export function setEditorContent(content: string, mode: FileMode): void {
   if (!view) return;
   // Undo must not bring another file's text into this one, so start it afresh.
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: content },
-    effects: undoHistory.reconfigure([]),
+    effects: [undoHistory.reconfigure([]), fileMode.reconfigure(modeFor(mode))],
   });
   view.dispatch({ effects: undoHistory.reconfigure(history()) });
+}
+
+/** For a file that another program saved in another encoding. The text and undo history stay. */
+export function setEditorMode(mode: FileMode): void {
+  view?.dispatch({ effects: fileMode.reconfigure(modeFor(mode)) });
 }
 
 /** Another version of the same file. Undo brings the previous one back. */
@@ -228,6 +258,13 @@ export function insertTextAtCursor(text: string): void {
     changes: { from: selection.from, to: selection.to, insert: text },
     selection: { anchor: selection.from + text.length },
   });
+  view.focus();
+}
+
+/** Replaces a part of the text and leaves the cursor at its end. */
+export function replaceText(from: number, to: number, text: string): void {
+  if (!view) return;
+  view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true });
   view.focus();
 }
 

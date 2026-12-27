@@ -1,15 +1,38 @@
 // AKTeX — the frame shared by the table, plot and code generators.
+import { changedLine } from '../editor/insertions';
 import { icon } from './icons';
+import { toast } from './toast';
 
-export interface InsertDialog {
+export interface InsertTarget {
+  onInsert: (latex: string) => void;
+  /** LaTeX that the same tool made, to change it instead of starting empty. */
+  original?: string;
+}
+
+export interface InsertDialog extends InsertTarget {
   id: string;
-  title: string;
+  /** What it makes, such as “Table”. */
+  name: string;
   body: string;
   /** Escape closes only an empty dialog, so it never throws work away. */
   isEmpty: () => boolean;
   /** The LaTeX to insert, or why it cannot be made. */
   build: () => { latex: string } | { error: string };
-  onInsert: (latex: string) => void;
+}
+
+export interface OpenDialog {
+  find: <T extends HTMLElement>(selector: string) => T;
+  /**
+   * Puts the original in the dialog, if there is one. `fill` returns false when it
+   * cannot. The dialog never opens on something it would not give back unchanged.
+   */
+  showOriginal: (fill: (original: string) => boolean) => void;
+}
+
+/** Why a tool does not open what the user, or another program, wrote differently. */
+export function refuseOriginal(name: string, line: string): void {
+  const where = line.length > 60 ? `${line.slice(0, 60)}…` : line;
+  toast(`This ${name.toLowerCase()} was not made by AKTeX, or was changed by hand${where ? ` near “${where}”` : ''}. Edit it in the text, so nothing is lost.`, 'error', 8000);
 }
 
 /** Caption and label fields, with the ids `insert-caption` and `insert-label`. */
@@ -21,8 +44,9 @@ export function captionFields(exampleLabel: string): string {
     </div>`;
 }
 
-/** Shows the dialog and returns how to find its parts, or null when it is already open. */
-export function openInsertDialog(dialog: InsertDialog): (<T extends HTMLElement>(selector: string) => T) | null {
+/** Shows the dialog, or returns null when it is already open. */
+export function openInsertDialog(dialog: InsertDialog): OpenDialog | null {
+  const { original } = dialog;
   if (document.getElementById(dialog.id)) return null;
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
@@ -30,14 +54,14 @@ export function openInsertDialog(dialog: InsertDialog): (<T extends HTMLElement>
   overlay.innerHTML = `
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="insert-title">
       <div class="dialog-head">
-        <h2 id="insert-title">${dialog.title}</h2>
+        <h2 id="insert-title">${original === undefined ? 'Insert' : 'Edit'} ${dialog.name}</h2>
         <button class="dialog-close" type="button" aria-label="Close">${icon('close')}</button>
       </div>
       <div class="dialog-body">${dialog.body}</div>
       <div class="dialog-foot">
         <button class="btn secondary" type="button" data-cancel>Cancel</button>
         <span class="foot-spacer hint error" role="alert"></span>
-        <button class="btn primary" type="button" data-insert>Insert</button>
+        <button class="btn primary" type="button" data-insert>${original === undefined ? 'Insert' : 'Update'}</button>
       </div>
     </div>`;
   document.getElementById('overlay-root')?.appendChild(overlay);
@@ -68,5 +92,14 @@ export function openInsertDialog(dialog: InsertDialog): (<T extends HTMLElement>
   find('[data-cancel]').addEventListener('click', close);
   find('[data-insert]').addEventListener('click', insert);
   document.addEventListener('keydown', onKeyDown, true);
-  return find;
+
+  const showOriginal = (fill: (latex: string) => boolean): void => {
+    if (original === undefined) return;
+    const rebuilt = fill(original) ? dialog.build() : null;
+    const changed = rebuilt && 'latex' in rebuilt ? changedLine(original, rebuilt.latex) : '';
+    if (changed === null) return;
+    close();
+    refuseOriginal(dialog.name, changed);
+  };
+  return { find, showOriginal };
 }
