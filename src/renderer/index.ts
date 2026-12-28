@@ -169,6 +169,8 @@ interface AKTeXApi {
   chooseGit(): Promise<string | null>;
   detectGit(): Promise<void>;
   saveVersion(files: string[], message: string): Promise<Problem | null>;
+  checkDeletion(id: string): Promise<Problem | null>;
+  deleteVersion(id: string): Promise<Problem | null>;
   listVersions(skip: number): Promise<Version[] | Problem>;
   versionFiles(id: string): Promise<ChangedFile[] | Problem>;
   readVersion(file: string, version: string | null): Promise<OpenedFile | null>;

@@ -9,7 +9,7 @@ import { canExecute, compile, compilerName, compilerVersion, detectCompiler, has
 import { getSettings, KnownProject, loadSettings, Look, rememberProject, updateSettings } from './settings';
 import { downloadPackages, findMissingPackages, findPackages, isMiktex, openMiktexUpdates, stopDownload } from './miktex';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
-import { Author, ChangedFile, getAuthor, gitInfo, GitInfo, gitVersion, hasUnsavedChanges, listVersions, readVersion, restoreFile, saveVersion, setAuthor, startVersions, useGit, Version, VersionAuthor, versionFiles, VersionStatus, versionStatus } from './git';
+import { Author, ChangedFile, getAuthor, checkDeletion, deleteVersion, gitInfo, GitInfo, gitVersion, hasUnsavedChanges, listVersions, readVersion, restoreFile, saveVersion, setAuthor, startVersions, useGit, Version, VersionAuthor, versionFiles, VersionStatus, versionStatus } from './git';
 import { TEMPLATES } from './templates';
 import { OpenedFile, openText, sizeProblem, toLf, withLineEndsOf } from './text';
 import { exportZip, importZip } from './zip';
@@ -750,6 +750,14 @@ function registerIpc(): void {
     await saveVersion(folder, files, message);
     return null;
   }));
+  ipcMain.handle('versions:check-delete', (_event, id: string): Promise<Problem | null> => inProject(async (folder) => {
+    await checkDeletion(folder, id);
+    return null;
+  }));
+  ipcMain.handle('versions:delete', (_event, id: string): Promise<Problem | null> => inProject(async (folder) => {
+    await deleteVersion(folder, id);
+    return null;
+  }));
   ipcMain.handle('versions:list', (_event, skip: number): Promise<Version[] | Problem> => inProject((folder) => listVersions(folder, skip)));
   ipcMain.handle('versions:files', (_event, id: string): Promise<ChangedFile[] | Problem> => inProject((folder) => versionFiles(folder, id)));
   ipcMain.handle('versions:read', (_event, { file, version }: { file: string; version: string | null }): Promise<OpenedFile | null> =>
@@ -864,6 +872,32 @@ async function testVersions(testDir: string): Promise<void> {
   await write('notes.tex', 'Never saved\n');
   expect('files with text of their own', [await hasUnsavedChanges(project, 'main.tex'), await hasUnsavedChanges(project, 'notes.tex')], [true, true]);
   expect('a name outside the project', await readVersion(project, '../gitconfig', null).catch(() => 'refused'), 'refused');
+
+  // Deleting a version changes no file, and the later ones keep all that is in them.
+  const titles = async (): Promise<string[]> => (await listVersions(project, 0)).map(({ message }) => message.split('\n')[0]);
+  const start = await titles();
+  for (const [text, message] of [['One\n', 'Del one'], ['Two\n', 'Del two ✓\n\nMore é'], ['One\n', 'Del three'], ['Four\n', 'Del four']]) {
+    await write('delete.tex', text);
+    await saveVersion(project, ['delete.tex'], message);
+  }
+  const all = await listVersions(project, 0);
+  const refusal = (error: Error): string => error.message;
+  await deleteVersion(project, all[2].id);
+  const rest = await listVersions(project, 0);
+  expect('the history without the second one', await titles(), ['Del four', 'Del three', 'Del one', ...start]);
+  expect('what the others keep', rest.slice(0, 3).map(({ message, author, time }) => [message, author, time]), [all[0], all[1], all[3]].map(({ message, author, time }) => [message, author, time]));
+  expect('their text', await Promise.all(rest.slice(0, 3).map(({ id }) => readVersion(project, 'delete.tex', id))), ['Four\n', 'One\n', 'One\n'].map((text) => ({ text, isUtf8: true })));
+  expect('the files after that', [(await changes()).filter((change) => change.endsWith('delete.tex')), await fs.promises.readFile(path.join(project, 'delete.tex'), 'utf8')], [[], 'Four\n']);
+  expect('deleting it again', await deleteVersion(project, all[2].id).catch(refusal), 'It is not in the history any more.');
+  await fs.promises.mkdir(path.join(project, '.git', 'refs', 'remotes', 'origin'), { recursive: true });
+  await write('.git/refs/remotes/origin/main', `${rest[1].id}\n`);
+  expect('deleting a version that is online', (await checkDeletion(project, rest[2].id).catch(refusal))?.startsWith('It is online already'), true);
+  await deleteVersion(project, rest[0].id); // this one is not
+  await fs.promises.rm(path.join(project, '.git', 'refs', 'remotes'), { recursive: true });
+  expect('the newest one', [(await titles())[0], (await changes()).filter((change) => change.endsWith('delete.tex'))], ['Del three', ['changed delete.tex']]);
+  for (const { id } of (await listVersions(project, 0)).slice(0, 2)) await deleteVersion(project, id);
+  expect('the history at the end', await titles(), start);
+  await fs.promises.rm(path.join(project, 'delete.tex'));
 
   // Git leaves out a path of more than 260 letters, with only a warning, unless it is told not to.
   const far = `${'far/'.repeat(70)}away.tex`;
