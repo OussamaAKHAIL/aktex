@@ -14,7 +14,7 @@ type IconName =
   | 'file-tex' | 'file-bib' | 'file-pdf' | 'file-image' | 'close' | 'plus' | 'minus'
   | 'undo' | 'redo' | 'ai' | 'magic' | 'reference' | 'formula'
   | 'formula-view' | 'table' | 'edit' | 'image' | 'omega' | 'more'
-  | 'arrow-left' | 'arrow-right' | 'chevron-down'
+  | 'arrow-left' | 'arrow-right' | 'chevron-down' | 'chevron-up'
   | 'sync-code' | 'sync-pdf' | 'fit-width' | 'fit-page'
   | 'terminal' | 'outline' | 'panel-left' | 'file' | 'check' | 'warning'
   | 'error'
@@ -65,6 +65,7 @@ const SYMBOLS: Record<IconName, string> = {
   'arrow-left': `<path d="M13 8H3M7 4L3 8l4 4"/>`,
   'arrow-right': `<path d="M3 8h10M9 4l4 4-4 4"/>`,
   'chevron-down': `<path d="M4 6l4 4 4-4"/>`,
+  'chevron-up': `<path d="M4 10l4-4 4 4"/>`,
   'sync-code': `<path d="M2 4.5h7M6.5 2l2.5 2.5L6.5 7"/><rect x="9" y="8.5" width="5" height="5.5" rx="1"/><path d="M14 11.5H7M11.5 14L9 11.5l2.5-2.5"/>`,
   'sync-pdf': `<rect x="2" y="2.5" width="5" height="6.5" rx="1"/><path d="M2 5h5"/><path d="M7 10.5h7M11.5 8l2.5 2.5-2.5 2.5"/><path d="M9 6h5"/>`,
   'fit-width': `<path d="M2 3v10M14 3v10M4.5 8h7M6.5 6L4.5 8l2 2M9.5 6l2 2-2 2"/>`,

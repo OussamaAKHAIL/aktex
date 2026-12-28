@@ -45,6 +45,8 @@ let history: Version[] = [];
 let historyOf: string | null | undefined;
 let hasOlder = false;
 let openVersion: { id: string; files: ChangedFile[] } | null = null;
+/** The row of the file that is compared now. */
+let comparedRow: string | null = null;
 
 function part<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -182,11 +184,18 @@ function drawStart(): void {
   }
 }
 
-/** One file, as a button that compares it. */
-function fileButton({ path, kind }: ChangedFile, onClick: () => void): HTMLButtonElement {
+/** Colors the row of the file that is compared. */
+function markCompared(key: string | null): void {
+  comparedRow = key;
+  document.querySelectorAll<HTMLElement>('#version-section .version-file').forEach((row) => row.classList.toggle('selected', row.dataset.key === key));
+}
+
+/** One file, as a button that compares it. `version` is the one it is listed under. */
+function fileButton({ path, kind }: ChangedFile, onClick: () => void, version = ''): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'version-file';
+  button.dataset.key = `${version}:${path}`;
+  button.className = `version-file${button.dataset.key === comparedRow ? ' selected' : ''}`;
   button.title = path;
   const [name, folder] = [path.split('/').pop() ?? path, path.split('/').slice(0, -1).join('/')];
   button.innerHTML = `${icon(iconForFile(path), 13)}<span class="version-name">${escapeHtml(name)}${folder ? ` <small>${escapeHtml(folder)}</small>` : ''}</span><span class="version-kind ${kind}">${kind}</span>`;
@@ -241,7 +250,7 @@ function drawHistory(): void {
     const box = document.createElement('div');
     const row = document.createElement('button');
     row.type = 'button';
-    row.className = 'version-entry';
+    row.className = `version-entry${isShown ? ' selected' : ''}`;
     row.title = `${version.message}\n\nRight-click to delete it.`;
     row.dataset.version = version.id;
     row.setAttribute('aria-expanded', String(isShown));
@@ -266,7 +275,7 @@ function drawHistory(): void {
         text.textContent = 'No file changed in this version.';
         box.append(text);
       }
-      box.append(...(openVersion?.files ?? []).map((file) => fileButton(file, () => { void compareVersion(version, file); })));
+      box.append(...(openVersion?.files ?? []).map((file) => fileButton(file, () => { void compareVersion(version, file); }, version.id)));
     }
     return box;
   });
@@ -307,14 +316,14 @@ interface Place {
   version: string | null;
 }
 
-async function compare(file: string, old: Place, now: Place, buttons: Array<{ label: string; onClick: () => void }>): Promise<void> {
+async function compare(file: string, old: Place, now: Place, buttons: Array<{ label: string; onClick: () => void }>, version = ''): Promise<void> {
   latestComparison += 1;
   const request = latestComparison;
   if (now.version === null && !await handlers.saveAll('so there is nothing to compare it with')) return;
   const read = async ({ label, version }: Place): Promise<Side> =>
     ({ label, content: isViewOnly(file) ? { error: 'it is a picture or a PDF' } : await window.aktext.readVersion(file, version) });
   const [before, after] = await Promise.all([read(old), read(now)]);
-  if (request === latestComparison) showComparison({ file, old: before, now: after, buttons });
+  if (request === latestComparison) showComparison({ file, old: before, now: after, buttons, onToggle: (isShown) => markCompared(isShown ? `${version}:${file}` : null) });
 }
 
 /** What changed in a file since the last version. */
@@ -335,8 +344,8 @@ function compareVersion(version: Version, file: ChangedFile, withNow = false): P
     { label: file.kind === 'deleted' ? 'Put the file back' : 'Put this version back', onClick: () => { void handlers.onRestore(file.path, kept); } },
   ];
   return withNow
-    ? compare(file.path, { label: dateOf(version), version: kept }, { label: 'Now', version: null }, buttons)
-    : compare(file.path, { label: 'Before', version: before }, { label: dateOf(version), version: version.id }, buttons);
+    ? compare(file.path, { label: dateOf(version), version: kept }, { label: 'Now', version: null }, buttons, version.id)
+    : compare(file.path, { label: 'Before', version: before }, { label: dateOf(version), version: version.id }, buttons, version.id);
 }
 
 // ── Doing ────────────────────────────────────────────────────────────────────

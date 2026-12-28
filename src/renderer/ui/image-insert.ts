@@ -5,6 +5,7 @@
 // used for the local preview; the CSP explicitly allows `blob:` images.
 
 import { changedLine, inBraces, readFloat } from '../editor/insertions';
+import { readSize, withPercent } from '../editor/picture-size';
 import { namedSigns, typedSigns } from '../editor/signs';
 import { InsertTarget, refuseOriginal } from './insert-dialog';
 import { toast } from './toast';
@@ -17,7 +18,12 @@ export interface ImageInsertOptions extends InsertTarget {
   isSlide: boolean;
 }
 
-const WIDTH = '0.8\\textwidth';
+/** In percent of the width of the text. */
+const SIZE = 80;
+/** LaTeX moves a picture to where it fits best, except with the first one. */
+const PLACES: Array<[letter: string, name: string]> = [
+  ['H', 'Exactly here'], ['h', 'About here'], ['t', 'Top of a page'], ['b', 'Bottom of a page'], ['p', 'A page for pictures'],
+];
 
 export function mimeFor(name: string): string {
   const extension = name.split('.').pop()?.toLowerCase();
@@ -30,13 +36,6 @@ export function mimeFor(name: string): string {
     case 'svg': return 'image/svg+xml';
     default: return 'image/png';
   }
-}
-
-function normalizeWidth(raw: string): string {
-  const value = raw.trim();
-  if (!value) return WIDTH;
-  if (/^[0-9.]+$/.test(value)) return `${value}\\textwidth`;
-  return value;
 }
 
 export function sanitizeLabel(raw: string): string {
@@ -71,18 +70,18 @@ export function openImageInserter(options: ImageInsertOptions): void {
         </div>
         <div class="image-meta" id="image-meta"></div>
         <div class="field-row" style="margin-top:14px">
-          <div class="field" style="max-width:180px">
-            <label for="image-width">Width</label>
-            <input id="image-width" type="text" value="0.8\\textwidth" spellcheck="false" />
+          <div class="field" style="max-width:250px">
+            <label for="image-size">Size, in % of the text width</label>
+            <div class="image-size">
+              <input id="image-slider" type="range" min="5" max="100" step="5" value="${SIZE}" aria-label="Size of the picture" />
+              <input id="image-size" type="number" min="1" max="100" step="any" value="${SIZE}" required />
+              <span aria-hidden="true">%</span>
+            </div>
           </div>
-          <div class="field" style="max-width:150px">
+          <div class="field" style="max-width:170px">
             <label for="image-placement">Placement</label>
-            <select id="image-placement">
-              <option value="h">h — here</option>
-              <option value="t">t — top</option>
-              <option value="b">b — bottom</option>
-              <option value="p">p — page</option>
-              <option value="H">H — float here</option>
+            <select id="image-placement" title="“Exactly here” keeps the picture where your cursor is. With the others, LaTeX can move it to another page.">
+              ${PLACES.map(([letter, name]) => `<option value="${letter}">${name}</option>`).join('')}
             </select>
           </div>
           <div class="field">
@@ -96,6 +95,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
             <input id="image-label" type="text" placeholder="fig:diagram" spellcheck="false" />
           </div>
         </div>
+        <p class="hint" id="image-note" hidden></p>
         <div class="check-row">
           <label><input type="checkbox" id="image-figure" checked /> Wrap in a figure environment</label>
           <label><input type="checkbox" id="image-center" checked /> Center the graphic</label>
@@ -114,7 +114,9 @@ export function openImageInserter(options: ImageInsertOptions): void {
 
   const drop = overlay.querySelector<HTMLElement>('#image-drop');
   const meta = overlay.querySelector<HTMLElement>('#image-meta');
-  const widthInput = overlay.querySelector<HTMLInputElement>('#image-width');
+  const sizeInput = overlay.querySelector<HTMLInputElement>('#image-size');
+  const slider = overlay.querySelector<HTMLInputElement>('#image-slider');
+  const note = overlay.querySelector<HTMLElement>('#image-note');
   const placement = overlay.querySelector<HTMLSelectElement>('#image-placement');
   const caption = overlay.querySelector<HTMLInputElement>('#image-caption');
   const label = overlay.querySelector<HTMLInputElement>('#image-label');
@@ -122,14 +124,27 @@ export function openImageInserter(options: ImageInsertOptions): void {
   const centerCheck = overlay.querySelector<HTMLInputElement>('#image-center');
   const insertButton = overlay.querySelector<HTMLButtonElement>('[data-image-action="insert"]');
   const graphicButton = overlay.querySelector<HTMLButtonElement>('[data-image-action="graphic"]');
-  if (!drop || !meta || !widthInput || !placement || !caption || !label || !figureCheck || !centerCheck || !insertButton || !graphicButton) return;
+  if (!drop || !meta || !sizeInput || !slider || !note || !placement || !caption || !label || !figureCheck || !centerCheck || !insertButton || !graphicButton) return;
 
   let sourcePath: string | null = null;
   /** The path in the LaTeX being edited, until another image is chosen. */
   let keptPath: string | null = null;
   let previewUrl: string | null = null;
-  let isWidthTyped = options.original !== undefined;
-  widthInput.addEventListener('input', () => { isWidthTyped = true; });
+  /** The options in the LaTeX being edited, and the size that the field showed for them. */
+  let kept: { options: string; size: string } | null = null;
+  let isSizeChosen = options.original !== undefined;
+  const showSize = (percent: number | null): void => {
+    sizeInput.value = percent === null ? '' : String(percent);
+    slider.value = String(percent ?? SIZE);
+  };
+  sizeInput.addEventListener('input', () => {
+    isSizeChosen = true;
+    if (sizeInput.value) slider.value = sizeInput.value;
+  });
+  slider.addEventListener('input', () => {
+    isSizeChosen = true;
+    sizeInput.value = slider.value;
+  });
 
   const close = (): void => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -169,10 +184,10 @@ export function openImageInserter(options: ImageInsertOptions): void {
       const picked = await window.aktext.pickImage();
       if (!picked) return;
       const image = await showPreview(picked.path, picked.name);
-      if (options.isSlide && !isWidthTyped) {
+      if (options.isSlide && !isSizeChosen) {
         await image.decode().catch(() => undefined); // the preview says so itself
         const share = 0.4 * image.naturalWidth / (image.naturalHeight || 1);
-        widthInput.value = share > 0 && share < 0.8 ? `${share.toFixed(2)}\\textwidth` : WIDTH;
+        showSize(share > 0 && share < SIZE / 100 ? Math.max(1, Math.round(share * 100)) : SIZE);
       }
       sourcePath = picked.path;
       keptPath = null;
@@ -189,12 +204,13 @@ export function openImageInserter(options: ImageInsertOptions): void {
 
   const buildLatex = (wrapInFigure: boolean, relative: string): string => {
     if (!relative) return '';
-    const width = normalizeWidth(widthInput.value);
-    const include = `\\includegraphics[width=${width}]{${relative}}`;
+    // Not touched: it stays as it was written, also when that is no percentage.
+    const settings = kept && sizeInput.value === kept.size ? kept.options : withPercent(kept?.options ?? '', Number(sizeInput.value));
+    const include = `\\includegraphics${settings && `[${settings}]`}{${relative}}`;
     if (!wrapInFigure) return include;
 
     const lines: string[] = [];
-    lines.push(`\\begin{figure}[${placement.value}]`);
+    lines.push(`\\begin{figure}${placement.value && `[${placement.value}]`}`);
     if (centerCheck.checked) lines.push('  \\centering');
     lines.push(`  ${include}`);
     const captionText = namedSigns(caption.value.trim());
@@ -206,6 +222,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
   };
 
   const doInsert = async (wrapInFigure: boolean): Promise<void> => {
+    if (!sizeInput.reportValidity()) return; // says what is wrong with it
     if (!sourcePath && !keptPath) {
       await choose();
       if (!sourcePath) return;
@@ -264,15 +281,26 @@ export function openImageInserter(options: ImageInsertOptions): void {
   }
 
   const { original } = options;
-  const graphic = /\\includegraphics\[width=([^\]]*)\]\{([^}]*)\}/.exec(original);
+  const graphic = /\\includegraphics(?:\[([^\]]*)\])?\{([^}]*)\}/.exec(original);
   const float = readFloat(original);
   figureCheck.checked = original.startsWith('\\begin{figure}');
   centerCheck.checked = original.includes('\\centering');
-  if (figureCheck.checked) placement.value = float.placement.slice(1, -1);
+  if (figureCheck.checked) {
+    const place = float.placement.slice(1, -1);
+    // Written by hand, such as [htbp].
+    if (!PLACES.some(([letter]) => letter === place)) placement.add(new Option(place ? `As it is: ${place}` : 'LaTeX chooses', place));
+    placement.value = place;
+  }
   // This dialog keeps the LaTeX in a caption: only signs such as α get their name.
   caption.value = typedSigns(original.split('\n').map((line) => inBraces(line.trim(), '\\caption')).find((found) => found !== null) ?? '');
   label.value = float.label;
-  widthInput.value = graphic?.[1] ?? '';
+  const size = readSize(graphic?.[1] ?? '');
+  sizeInput.max = String(Math.max(100, size.percent ?? 0));
+  showSize(size.percent);
+  sizeInput.required = size.percent !== null;
+  kept = { options: graphic?.[1] ?? '', size: sizeInput.value };
+  note.hidden = size.percent !== null;
+  note.textContent = size.written ? `Its size is ${size.written} now. Type a percentage to change it.` : 'It has its own size now. Type a percentage to change it.';
   keptPath = graphic?.[2] ?? '';
   const changed = changedLine(original, buildLatex(figureCheck.checked, keptPath));
   if (changed !== null) {

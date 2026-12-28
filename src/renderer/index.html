@@ -709,6 +709,8 @@
       cursor: pointer;
     }
     .version-file:hover, .version-entry:hover { background: var(--bg-surface); color: var(--text-primary); }
+    .version-entry.selected, .version-file.selected { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); color: var(--text-primary); }
+    .version-entry.selected strong { color: var(--accent-bright); font-weight: 600; }
     .version-file:focus-visible, .version-entry:focus-visible { outline: 1px solid var(--accent-bright); outline-offset: -1px; }
     .version-file .ak-icon, .version-entry .ak-icon { flex: none; opacity: .76; }
     .version-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -976,6 +978,29 @@
     .cm-editor.cm-focused {
       outline: none !important;
     }
+
+    /* What the cursor is in, with the pencil on it (editor/edit-highlight.ts) */
+    .cm-edit-line { background: color-mix(in srgb, var(--code-math) 11%, transparent); }
+    .cm-editor .cm-edit-line.cm-activeLine { background: color-mix(in srgb, var(--code-math) 18%, transparent); } /* in one color, and still the line of the cursor */
+    .cm-edit-text { border-radius: 3px; background: color-mix(in srgb, var(--code-math) 26%, transparent); }
+    .cm-edit-button {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 5;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: var(--bg-menu);
+      color: var(--accent-bright);
+      cursor: pointer;
+    }
+    .cm-edit-button[hidden] { display: none; }
+    .cm-edit-button:hover { border-color: var(--accent-bright); background: var(--bg-active); }
 
     /* ── Visual mode (editor/visual.ts) ──────────────────────────────────── */
     .cm-visual .cm-content { min-width: 0; font: 14px/1.65 var(--font-ui); } /* a wide formula scrolls, and never widens the text */
@@ -1946,9 +1971,7 @@
     .panel-choice.current { border-color: var(--accent); }
     .panel-choice code { color: var(--text-muted); font: 11px var(--font-mono); }
     .panel-choice span { color: var(--text-muted); font-size: 12px; white-space: pre; }
-    #list-panel .panel-choice { font-size: 13px; }
-    #list-panel .hint { padding: 6px 8px 0; }
-    #title-panel, #list-panel { width: 300px; }
+    #title-panel { width: 300px; }
     #title-panel .check-row { margin-top: 8px; }
     .color-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; cursor: pointer; }
     .color-btn:hover { border-color: var(--text-primary); }
@@ -2174,6 +2197,34 @@
     .image-drop img { max-width: 100%; max-height: 260px; object-fit: contain; display: block; }
     .image-drop.has-image { border-style: solid; background: var(--bg-well); }
 
+    /* The window for a list (ui/list-edit.ts) */
+    .field.list-kind { max-width: 300px; margin-bottom: 14px; }
+    #list-note:not([hidden]) { margin: -6px 0 12px; }
+    #list-add { margin: 10px 0 8px; }
+    .list-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto auto; align-items: start; gap: 4px; margin-bottom: 5px; }
+    .terms .list-item { grid-template-columns: 0 minmax(0, 1fr) minmax(0, 2fr) auto auto auto; }
+    .list-front { display: flex; justify-content: flex-end; padding: 7px 5px 0 0; overflow: hidden; }
+    .list-mark { color: var(--text-muted); font-size: 12px; }
+    .list-item .list-front input { width: 15px; min-height: 15px; height: 15px; margin: 2px 2px 0 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+    .list-item textarea, .list-item input {
+      width: 100%;
+      min-height: 32px;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--bg-field);
+      color: var(--text-primary);
+      font: 12.5px/1.5 var(--font-ui);
+      outline: none;
+    }
+    .list-item textarea { field-sizing: content; max-height: 180px; resize: none; }
+    .list-item textarea:focus, .list-item input:focus { border-color: var(--accent); }
+    .list-item input[hidden] { display: none; }
+    .list-item .icon-btn { margin-top: 3px; }
+    .image-size { display: flex; align-items: center; gap: 8px; }
+    .image-size input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+    .field .image-size input[type="number"] { flex: none; width: 64px; }
+    #image-note:not([hidden]) { margin-bottom: 10px; color: var(--text-muted); }
     .image-meta {
       margin-top: 8px;
       color: var(--text-dim);
@@ -2566,7 +2617,7 @@
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-code"></use></svg>
           </button>
           <i class="code-sep"></i>
-          <button class="code-tool" id="btn-edit" data-tool="edit" title="Edit the table, plot, code, image, link or formula at the cursor" aria-label="Edit the table, plot, code, image, link or formula at the cursor">
+          <button class="code-tool" id="btn-edit" data-tool="edit" title="Edit the table, plot, code, image, list, link or formula at the cursor" aria-label="Edit the table, plot, code, image, list, link or formula at the cursor">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-edit"></use></svg>
           </button>
           <div class="code-spacer"></div>

@@ -28,9 +28,11 @@ import { isLatexFile } from './editor/latex-lang';
 import { Formula, MathRange, findFirstMath, findMathAt, formulaFromSelection, isInMath, parseDelimited } from './editor/math';
 import { TexFile, filesOf, findDocument, isDocument, searchFolders } from './editor/documents';
 import { changeHeading, hasChapters, headingAt } from './editor/headings';
-import { InsertionKind, findInsertion, typedText } from './editor/insertions';
+import { findEditable } from './editor/editable';
+import { InsertionKind, typedText } from './editor/insertions';
 import { findLink } from './editor/links';
-import { addItem, makeList } from './editor/lists';
+import { findList } from './editor/list-edit';
+import { makeList } from './editor/lists';
 import { TextEdit, braceDepth, whyNotText } from './editor/places';
 import { addedFor, afterColor, documentClass, documentStart, loadsXcolor, missingPackages, packageLines, readPreamble } from './editor/packages';
 import { findPlace, readProblems } from './editor/problems';
@@ -78,7 +80,7 @@ import { createTemplateChooser } from './ui/templates';
 import { BOLD, ITALIC, TextStyle, UNDERLINE, restyle, toggleColorPanel, toggleFontPanel, toggleHighlightPanel } from './ui/text-style';
 import { keepTabInWindows } from './ui/keep-tab';
 import { toggleTitlePanel } from './ui/titles';
-import { toggleListPanel } from './ui/lists';
+import { openListEditor } from './ui/list-edit';
 import { openLinkInserter } from './ui/link-insert';
 import { TREE_COLORS, moveTreeColors, setTreeColor, treeColor } from './ui/tree-colors';
 import { toggleSymbolPicker } from './ui/symbols';
@@ -1445,16 +1447,33 @@ function applyEdit(edit: TextEdit | string, added = ''): void {
   editor.focus();
 }
 
-async function chooseList(anchor: HTMLElement): Promise<void> {
+/** Opens the window for a new list. The selected lines are its items, and an \item gets it inside. */
+async function insertList(): Promise<void> {
   const isBeamer = await activeClass() === 'beamer';
-  const item = addItem(getEditorContent(), getCursorOffset());
-  toggleListPanel(anchor, {
-    onAddItem: item && (() => applyEdit(addItem(getEditorContent(), getCursorOffset()) ?? 'Put the cursor in a list first.')),
-    onChoose: (kind) => {
-      const { from, to } = getSelectionRange();
-      applyEdit(makeList(getEditorContent(), from, to, kind, isBeamer), kind === 'tasks' ? '\\square' : '');
+  const text = getEditorContent();
+  const range = getSelectionRange();
+  const edit = makeList(text, range.from, range.to, 'bullets', isBeamer);
+  if (typeof edit === 'string') {
+    toast(edit);
+    return;
+  }
+  // The list as it would be, to fill the window with.
+  const made = text.slice(0, edit.from) + edit.text + text.slice(edit.to);
+  const list = findList(made, edit.from + edit.text.length);
+  if (!list) return;
+  const before = edit.text.slice(0, list.from - edit.from);
+  openListEditor({
+    onInsert: (latex) => {
+      if (getEditorContent() !== text) { // loaded again while the window was open
+        insertBlockAtCursor(latex);
+        ensurePackages(latex);
+        return;
+      }
+      const written = before + latex;
+      const empty = /\\item(?:\[[^\n]*\])? (?=\n)/.exec(written); // the cursor goes where something is missing
+      applyEdit({ from: edit.from, to: edit.to, text: written, cursor: edit.from + (empty ? empty.index + empty[0].length : written.length) }, latex);
     },
-  });
+  }, list, { isBeamer, isInside: before.startsWith('\n') });
 }
 
 /** Makes the selected words a link, or adds one at the cursor. In a link, changes that one. */
@@ -1530,12 +1549,9 @@ const INSERT_TOOLS: Record<InsertionKind, (target: InsertTarget) => void> = {
 /** Opens what is at the cursor again in the tool that made it. */
 function editInsertion(offset = getCursorOffset()): void {
   const text = getEditorContent();
-  const link = findLink(text, offset); // also inside a table or a caption
-  const block = link ? null : findInsertion(text, offset);
-  // Also right after a formula, where the cursor is once it is inserted.
-  const range = link ?? block ?? findMathAt(text, offset) ?? findMathAt(text, text.slice(0, offset).replace(/\n$/, '').length - 1);
+  const range = findEditable(text, offset);
   if (!range) {
-    toast('Put the cursor in a table, plot, code box, image, link or formula first.');
+    toast('Put the cursor in a table, plot, code box, image, list, link or formula first.');
     return;
   }
   const original = text.slice(range.from, range.to);
@@ -1553,9 +1569,10 @@ function editInsertion(offset = getCursorOffset()): void {
       ensurePackages(latex);
     },
   };
-  if (link) openLinkInserter(target);
-  else if (block) INSERT_TOOLS[block.kind](target);
-  else openFormulaEditor(target);
+  if (range.kind === 'list') void activeClass().then((name) => openListEditor(target, range.list, { isBeamer: name === 'beamer' }));
+  else if (range.kind === 'link') openLinkInserter(target);
+  else if (range.kind === 'formula') openFormulaEditor(target);
+  else INSERT_TOOLS[range.kind](target);
 }
 
 // ── UI wiring ────────────────────────────────────────────────────────────────
@@ -1628,7 +1645,12 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-formula-viewer').addEventListener('click', (event) => {
     openFormulaViewer(formulaAtSelection(), event.currentTarget as HTMLElement);
   });
-  required<HTMLButtonElement>('btn-image').addEventListener('click', () => { void openInsertImage({ onInsert: insertGenerated }); });
+  required<HTMLButtonElement>('btn-image').addEventListener('click', () => {
+    // It goes exactly where the cursor is, so that has to be a place for it. Said before a picture is chosen.
+    const problem = whyNotText(getEditorContent(), getSelectionRange().from);
+    if (problem) toast(problem);
+    else void openInsertImage({ onInsert: insertGenerated });
+  });
   required<HTMLButtonElement>('btn-table').addEventListener('click', () => openTableGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-plot').addEventListener('click', () => openPlotGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-code').addEventListener('click', () => openCodeGenerator({ onInsert: insertGenerated }));
@@ -1642,8 +1664,7 @@ function wireUi(): void {
   }
   const title = required<HTMLButtonElement>('btn-title');
   title.addEventListener('click', () => { void chooseTitle(title); });
-  const list = required<HTMLButtonElement>('btn-list');
-  list.addEventListener('click', () => { void chooseList(list); });
+  required<HTMLButtonElement>('btn-list').addEventListener('click', () => { void insertList(); });
   required<HTMLButtonElement>('btn-link').addEventListener('click', insertLink);
   required<HTMLButtonElement>('btn-symbols').addEventListener('click', (event) => {
     toggleSymbolPicker(event.currentTarget as HTMLElement, insertSymbol);
@@ -1724,6 +1745,7 @@ async function initialise(): Promise<void> {
         refreshOutlineDebounced();
       },
       onSelectionChange: () => updateSyncButtons(),
+      onEdit: () => editInsertion(),
     },
   );
 
@@ -1737,8 +1759,8 @@ async function initialise(): Promise<void> {
     hideFormulaHover();
   };
   editorElement.addEventListener('mousemove', (event) => {
-    // The visual mode draws it already.
-    const offset = (event.target as Element).closest('.cm-visual-drawn') ? null : getOffsetAtCoords(event.clientX, event.clientY);
+    // The visual mode draws it already, and the pencil is not a formula.
+    const offset = (event.target as Element).closest('.cm-visual-drawn, .cm-edit-button') ? null : getOffsetAtCoords(event.clientX, event.clientY);
     if (hovered && offset !== null && offset >= hovered.from && offset < hovered.to) return;
     clearHover();
     if (offset === null) return;

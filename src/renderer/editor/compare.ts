@@ -19,6 +19,8 @@ export interface Comparison {
   old: Side;
   now: Side;
   buttons: Array<{ label: string; onClick: () => void }>;
+  /** When it comes on the screen, and when it goes. */
+  onToggle?: (isShown: boolean) => void;
 }
 
 const SIDE_BY_SIDE = 'aktex.compare.side-by-side';
@@ -43,6 +45,7 @@ const colors = EditorView.theme({
 
 /** The editor that the keys are for, and what takes everything off the page. */
 let shown: { view: EditorView | null; destroy: () => void } | null = null;
+let shownToggle: ((isShown: boolean) => void) | null = null;
 
 function part(id: string): HTMLElement {
   const element = document.getElementById(id);
@@ -57,6 +60,8 @@ export function hideComparison(): boolean {
   shown = null;
   part('comparison').replaceChildren();
   part('editor-pane').classList.remove('comparing');
+  shownToggle?.(false);
+  shownToggle = null;
   return true;
 }
 
@@ -140,6 +145,8 @@ export function showComparison(comparison: Comparison): void {
   body.className = 'comparison-body';
   part('comparison').replaceChildren(head, body);
   part('editor-pane').classList.add('comparing');
+  shownToggle = comparison.onToggle ?? null;
+  shownToggle?.(true);
   if (problem) {
     body.innerHTML = '<p class="hint"></p>';
     if (body.firstElementChild) body.firstElementChild.textContent = problem;
