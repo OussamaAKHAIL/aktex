@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1] - 2026-12-28
+
+### Added
+- **Delete a version** — right-click any version in the history and choose “Delete…”. AKTeX asks first. Your files and
+  all other versions stay as they are, with their messages and dates. It does not delete a version that is on GitHub
+  already.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
