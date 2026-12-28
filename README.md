@@ -77,7 +77,7 @@ No internet required. No subscription. Just write and compile.
 - **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename, delete and compile from the right-click menu. Logs, the compiled PDF and other files made by LaTeX are in a list of their own
 - **Outline** — live section navigation that follows `\input` and `\include`
 - **Editor** — CodeMirror 6 with LaTeX highlighting, autocomplete, and visual line wrapping that never changes your source
-- **Version control** — save versions of your project with the Git on your PC, compare them word by word, and put an older version of a file back; choose another Git or your name in Settings; nothing leaves your PC
+- **Version control** — save versions of your project with the Git on your PC, compare them word by word, put an older version of a file back, and delete versions you do not need; choose another Git or your name in Settings; nothing leaves your PC
 - **Safe with other programs** — files changed by Git or OneDrive are reloaded, and AKTeX asks before replacing someone else's changes
 
 **Insert**
