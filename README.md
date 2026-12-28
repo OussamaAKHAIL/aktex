@@ -15,6 +15,10 @@
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License"/>
 </p>
 
+<p align="center">
+  <img src="assets/screenshots/aktex-demo.gif" alt="AKTeX in action: from the PDF to the code, a formula, a plot, one click for the PDF, the three styles and the visual mode" width="100%"/>
+</p>
+
 ---
 
 ## Overview
@@ -26,6 +30,45 @@ No internet required. No subscription. Just write and compile.
 ---
 
 ## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/to-pdf.png" alt="A sentence selected in the LaTeX code, and the same sentence highlighted in the PDF"/>
+      <p align="center"><b>From the code to the PDF, and back</b><br/>Select a sentence and see it in the PDF, or click the PDF and land on its line</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/formula.png" alt="The formula window: LaTeX above, the finished formula below"/>
+      <p align="center"><b>Formulas with a live preview</b><br/>Pick symbols or type, and see the formula at once</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/plot.png" alt="The plot window: three functions on the left, a pulse with its envelope on the right"/>
+      <p align="center"><b>Plots that change while you type</b><br/>Functions or data from Excel; click a curve to change its color or line</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/errors.png" alt="The Problems list explains that LaTeX does not know a command"/>
+      <p align="center"><b>Errors in plain words</b><br/>What went wrong and how to fix it; a click opens the line</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/templates.png" alt="New project with six templates: empty, article, report, CV, slides and letter"/>
+      <p align="center"><b>Templates</b><br/>Start with an article, a report, a CV, slides or a letter</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/screenshots/styles.png" alt="One paper in the three styles of AKTeX, side by side"/>
+      <p align="center"><b>Three styles</b><br/>AKTeX, Midnight and the light Daylight</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="assets/screenshots/visual-mode.png" alt="The visual mode with a formula and a plot in the text, next to the PDF of the paper"/>
+      <p align="center"><b>Visual mode</b><br/>Titles, formulas, pictures, tables and plots look real while you write, and your LaTeX stays the same</p>
+    </td>
+  </tr>
+</table>
 
 **Write**
 
@@ -148,6 +191,7 @@ cannot be closed” failures. If Windows still reports a locked file:
 | Compile | `Ctrl + Enter` |
 | Save | `Ctrl + S` |
 | Find | `Ctrl + F` |
+| Visual mode on / off | `Ctrl + Alt + V` |
 | PDF zoom in / out / reset | `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` |
 | Code → PDF sync | `Ctrl + Alt + J` |
 | PDF → code sync | `Ctrl + Alt + K` |
@@ -171,7 +215,7 @@ aktex/
 │   │   └── ui/             # Homepage, project tree, outline, generators, Settings
 │   └── preload/
 │       └── preload.ts      # Secure contextBridge IPC layer
-├── assets/                 # App icons, logos, supplied icon sprite
+├── assets/                 # App icons, logos, supplied icon sprite, pictures of this README
 ├── scripts/                # Renderer build + Electron smoke test
 ├── electron-builder.yml
 ├── package.json
@@ -209,6 +253,7 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] Table, plot and code box generators, symbol picker, styles and colors
 - [x] LaTeX packages added automatically
 - [x] Several documents per project, other file formats, editing inserted blocks
+- [x] Visual mode, templates, live plots, errors in plain words, downloads of missing MiKTeX packages
 - [ ] Reference insertion, more settings (font size)
 - [ ] Code signing for Windows distribution
 
