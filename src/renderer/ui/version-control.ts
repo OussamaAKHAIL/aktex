@@ -1,7 +1,7 @@
 // AKTeX — version control in the sidebar: what changed since the last version, saving a new
 // one, and the history. Git itself runs in main/git.ts.
 import type { ChangedFile, Version, VersionStatus } from '../../main/git';
-import { askAuthor } from './author';
+import { confirmAuthor } from './author';
 import { Side, hideComparison, showComparison } from '../editor/compare';
 import { filesInTree, iconForFile, isBuildFile, isPdf, isViewOnly, pathKey } from './filetree';
 import { icon } from './icons';
@@ -331,6 +331,7 @@ function compareVersion(version: Version, file: ChangedFile, withNow = false): P
 // ── Doing ────────────────────────────────────────────────────────────────────
 
 async function start(): Promise<void> {
+  if (!await confirmAuthor('Start version control')) return;
   const problem = await window.aktext.startVersions(buildFiles().filter(isPdf));
   if (problem) toast(`Could not start version control: ${problem.error}`, 'error', 8000);
   await handlers.refresh(); // there is a .gitignore now
@@ -365,17 +366,16 @@ async function save(): Promise<void> {
       toast('There is nothing to save: no changed file is ticked.');
       return;
     }
-    const attempt = (): Promise<'saved' | 'no-author' | { error: string }> => handlers.inTurn(() => window.aktext.saveVersion(files, message));
-    let result = await attempt();
-    if (result === 'no-author' && await askAuthor('Save version')) result = await attempt();
-    if (result === 'saved') {
-      box.value = '';
-      box.required = false;
-      hideComparison(); // the last version is another one now
-      toast(`Saved a version with ${files.length === 1 ? '1 file' : `${files.length} files`}.`);
-    } else if (result !== 'no-author') {
-      toast(`No version was saved. ${result.error}`, 'error', 10000);
+    if (!await confirmAuthor('Save version')) return;
+    const problem = await handlers.inTurn(() => window.aktext.saveVersion(files, message));
+    if (problem) {
+      toast(`No version was saved. ${problem.error}`, 'error', 10000);
+      return;
     }
+    box.value = '';
+    box.required = false;
+    hideComparison(); // the last version is another one now
+    toast(`Saved a version with ${files.length === 1 ? '1 file' : `${files.length} files`}.`);
   } finally {
     isSaving = false;
     await checkVersions();

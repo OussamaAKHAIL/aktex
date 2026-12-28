@@ -1,6 +1,6 @@
 // AKTeX — the renderer's deliberately small, typed IPC surface.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { Author, ChangedFile, GitInfo, Version, VersionStatus } from '../main/git';
+import type { Author, ChangedFile, GitInfo, Version, VersionAuthor, VersionStatus } from '../main/git';
 
 export interface FileNode {
   name: string;
@@ -149,12 +149,12 @@ contextBridge.exposeInMainWorld('aktext', {
   versionStatus: (): Promise<VersionStatus | Problem> => ipcRenderer.invoke('versions:status'),
   startVersions: (pdfs: string[]): Promise<Problem | null> => ipcRenderer.invoke('versions:start', pdfs),
   trustVersions: (): Promise<Problem | null> => ipcRenderer.invoke('versions:trust'),
-  getVersionAuthor: (): Promise<Author> => ipcRenderer.invoke('versions:author'),
-  setVersionAuthor: (author: Author): Promise<string | null> => ipcRenderer.invoke('versions:author-set', author),
+  getVersionAuthor: (): Promise<VersionAuthor> => ipcRenderer.invoke('versions:author'),
+  setVersionAuthor: (author: Author, isForProject: boolean): Promise<string | null> => ipcRenderer.invoke('versions:author-set', { author, isForProject }),
   gitInfo: (): Promise<GitInfo> => ipcRenderer.invoke('git:info'),
   chooseGit: (): Promise<string | null> => ipcRenderer.invoke('git:choose'),
   detectGit: (): Promise<void> => ipcRenderer.invoke('git:detect'),
-  saveVersion: (files: string[], message: string): Promise<'saved' | 'no-author' | Problem> => ipcRenderer.invoke('versions:save', { files, message }),
+  saveVersion: (files: string[], message: string): Promise<Problem | null> => ipcRenderer.invoke('versions:save', { files, message }),
   listVersions: (skip: number): Promise<Version[] | Problem> => ipcRenderer.invoke('versions:list', skip),
   versionFiles: (id: string): Promise<ChangedFile[] | Problem> => ipcRenderer.invoke('versions:files', id),
   readVersion: (file: string, version: string | null): Promise<OpenedFile | null> => ipcRenderer.invoke('versions:read', { file, version }),

@@ -1,4 +1,5 @@
 // AKTeX — the two parts of Settings about programs that AKTeX uses: LaTeX and Git.
+import type { Author } from '../../main/git';
 import { askAuthor } from './author';
 import { askForPackages } from './package-download';
 import { LivePart, Row, createLivePart } from './settings-rows';
@@ -91,15 +92,19 @@ export function createGitPart({ onFound }: Handlers): LivePart {
         { title: 'Already installed?', notes: ['Show AKTeX where git.exe is, also on a USB stick.'], problem, buttons: [choose, ...(chosen ? [find] : [])] },
       ];
     }
-    const author = await window.aktext.getVersionAuthor();
-    const who = [author.name, author.email].filter(Boolean).join(', ');
+    const { forAll, inProject } = await window.aktext.getVersionAuthor();
+    const authorRow = (title: string, author: Author, where: string, isForProject: boolean): Row => {
+      const who = [author.name, author.email].filter(Boolean).join(', ');
+      return {
+        title,
+        notes: who ? [who, where] : ['Not set yet. AKTeX asks for it when you start version control.'],
+        buttons: [{ label: who ? 'Change…' : 'Add…', onClick: () => run(async () => { await askAuthor('Save', author, isForProject); }) }],
+      };
+    };
     return [
       { title: `Git ${version ?? ''}`.trim(), isFound: true, path: file, notes: [chosen === file ? 'Chosen by you' : 'Found automatically', ...notes], problem, buttons: [choose, ...(chosen ? [find] : [])] },
-      {
-        title: 'Your name in versions',
-        notes: who ? [who, 'For all projects on this PC'] : ['Not set yet. AKTeX asks for it when you save your first version.'],
-        buttons: [{ label: who ? 'Change…' : 'Add…', onClick: () => run(async () => { await askAuthor('Save', author); }) }],
-      },
+      authorRow('Your name in versions', forAll, inProject ? 'For all other projects on this PC' : 'For all projects on this PC', false),
+      ...(inProject ? [authorRow('Your name in this project', inProject, 'Only for the project that is open, which has a name of its own', true)] : []),
     ];
   });
 }

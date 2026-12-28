@@ -37,8 +37,9 @@ const BUILD_FILES = ['aux', 'bbl', 'bcf', 'blg', 'dvi', 'fdb_latexmk', 'fls', 'g
 const STARTS_PROGRAM = /^(?:core\.hookspath|filter\..*|gpg\..*(?:program|command))$/i;
 
 /** Before every command: no program that watches files, no repository without a `.git`, no surprises in the output.
- *  Without `longpaths`, Git leaves out a file with more than 260 letters in its path. */
-const ALWAYS = ['core.fsmonitor=false', 'core.longpaths=true', 'safe.bareRepository=explicit', 'color.ui=false', 'log.showSignature=false', 'log.follow=false']
+ *  Without `longpaths`, Git leaves out a file with more than 260 letters in its path. Without `useConfigOnly`, it can
+ *  make up an email address from the names of the user and the PC. */
+const ALWAYS = ['core.fsmonitor=false', 'core.longpaths=true', 'user.useConfigOnly=true', 'safe.bareRepository=explicit', 'color.ui=false', 'log.showSignature=false', 'log.follow=false']
   .flatMap((setting) => ['-c', setting]);
 
 const LONGEST_WAIT = 120_000;
@@ -47,6 +48,7 @@ const PAGE = 50;
 /** Git's own words, for the problems that need better ones. `$1` is what the pattern found. */
 const EXPLANATIONS: Array<[RegExp, string]> = [
   [/([\w.-]+\.lock)'?: File exists/, 'Another program is using Git in this project. Wait until it is done, then try again. If there is none, delete the file $1 in the hidden folder .git of the project.'],
+  [/tell me who you are|user\.useConfigOnly/i, 'Git does not know your name and email address. Add them in Settings, under Version control.'],
   [/partial commit during/, 'Another program started to merge versions and did not finish. Finish that there first.'],
   [/invalid path/, 'Windows does not allow the name of this file.'],
   [/unknown (?:option|switch)/, 'The Git on this PC is too old for this. Install the current one from git-scm.com.'],
@@ -69,6 +71,13 @@ export interface Author {
   email: string;
 }
 
+export interface VersionAuthor {
+  /** Of all projects on this PC. */
+  forAll: Author;
+  /** Of the open project, when its own settings name one. In that project, this one counts. */
+  inProject: Author | null;
+}
+
 let chosen: string | null = null;
 let found: { file: string; version: string } | null = null;
 
@@ -80,8 +89,8 @@ interface Answer {
 }
 
 function run(git: string, folder: string, args: string[], input = ''): Promise<Answer> {
-  // A Git that started AKTeX may have left the place of another project in these.
-  const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, GIT_PREFIX: _prefix, ...env } = process.env;
+  // A Git that started AKTeX may have left the place of another project in these, or another author than AKTeX shows.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|(?:AUTHOR|COMMITTER)_\w+)$/i.test(name)));
   return new Promise((resolve) => {
     const output: Buffer[] = [];
     const problem: Buffer[] = [];
@@ -239,22 +248,27 @@ export async function startVersions(folder: string, pdfs: string[]): Promise<voi
   await fs.promises.writeFile(list, old + withLineEndsOf(old, added), 'utf8');
 }
 
-/** Whether Git knows who saves the versions. */
-export async function hasAuthor(folder: string): Promise<boolean> {
-  const names = await records(folder, ['config', '--name-only', '-z', '--get-regexp', '^user\\.(name|email)$']).catch((): string[] => []); // none
-  return names.includes('user.name') && names.includes('user.email');
+/** Who Git writes in the versions. Without a project, only what counts for all of them. */
+export async function getAuthor(project: string | null): Promise<VersionAuthor> {
+  // Where a setting is from, then its name and value, again and again. The last one of a name counts.
+  const parts = await records(project ?? os.homedir(), ['config', '--show-scope', '-z', '--get-regexp', '^user\\.(name|email)$']).catch((): string[] => []); // none
+  const [forAll, here] = [{ name: '', email: '' }, { name: '', email: '' }];
+  let isOwn = false;
+  for (let index = 0; index + 1 < parts.length; index += 2) {
+    const [key, ...value] = parts[index + 1].split('\n');
+    const field = key === 'user.name' ? 'name' : 'email';
+    here[field] = value.join(' ');
+    if (['local', 'worktree'].includes(parts[index])) isOwn = true;
+    else forAll[field] = here[field];
+  }
+  return { forAll, inProject: project !== null && isOwn ? here : null };
 }
 
-/** Who saves the versions of all projects on this PC. One project can have another author in its own settings. */
-export async function getAuthor(): Promise<Author> {
-  const rows = await records(os.homedir(), ['config', '--global', '-z', '--get-regexp', '^user\\.(name|email)$']).catch((): string[] => []); // none
-  const valueOf = (key: string): string => rows.find((row) => row.startsWith(`${key}\n`))?.slice(key.length + 1) ?? '';
-  return { name: valueOf('user.name'), email: valueOf('user.email') };
-}
-
-export async function setAuthor({ name, email }: Author): Promise<void> {
-  await command(os.homedir(), ['config', '--global', 'user.name', name]);
-  await command(os.homedir(), ['config', '--global', 'user.email', email]);
+/** With a project, only for that one. Else for all of them. */
+export async function setAuthor({ name, email }: Author, project: string | null): Promise<void> {
+  const place = project === null ? '--global' : '--local';
+  await command(project ?? os.homedir(), ['config', place, 'user.name', name]);
+  await command(project ?? os.homedir(), ['config', place, 'user.email', email]);
 }
 
 /** Keeps the chosen files as a new version. What another program prepared for a version stays as it is. */

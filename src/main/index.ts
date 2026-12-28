@@ -9,7 +9,7 @@ import { canExecute, compile, compilerName, compilerVersion, detectCompiler, has
 import { getSettings, KnownProject, loadSettings, Look, rememberProject, updateSettings } from './settings';
 import { downloadPackages, findMissingPackages, findPackages, isMiktex, openMiktexUpdates, stopDownload } from './miktex';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
-import { Author, ChangedFile, getAuthor, gitInfo, GitInfo, gitVersion, hasAuthor, hasUnsavedChanges, listVersions, readVersion, restoreFile, saveVersion, setAuthor, startVersions, useGit, Version, versionFiles, VersionStatus, versionStatus } from './git';
+import { Author, ChangedFile, getAuthor, gitInfo, GitInfo, gitVersion, hasUnsavedChanges, listVersions, readVersion, restoreFile, saveVersion, setAuthor, startVersions, useGit, Version, VersionAuthor, versionFiles, VersionStatus, versionStatus } from './git';
 import { TEMPLATES } from './templates';
 import { OpenedFile, openText, sizeProblem, toLf, withLineEndsOf } from './text';
 import { exportZip, importZip } from './zip';
@@ -742,14 +742,13 @@ function registerIpc(): void {
     await trust(folder);
     return null;
   }));
-  ipcMain.handle('versions:author', getAuthor);
+  ipcMain.handle('versions:author', (): Promise<VersionAuthor> => getAuthor(currentProject));
   // Returns why it could not, or null. Settings can change it without a project.
-  ipcMain.handle('versions:author-set', (_event, author: Author): Promise<string | null> =>
-    setAuthor(author).then(() => null, (error: Error) => error.message));
-  ipcMain.handle('versions:save', (_event, { files, message }: { files: string[]; message: string }): Promise<'saved' | 'no-author' | Problem> => inProject(async (folder) => {
-    if (!await hasAuthor(folder)) return 'no-author';
+  ipcMain.handle('versions:author-set', (_event, { author, isForProject }: { author: Author; isForProject: boolean }): Promise<string | null> =>
+    setAuthor(author, isForProject ? currentProject : null).then(() => null, (error: Error) => error.message));
+  ipcMain.handle('versions:save', (_event, { files, message }: { files: string[]; message: string }): Promise<Problem | null> => inProject(async (folder) => {
     await saveVersion(folder, files, message);
-    return 'saved';
+    return null;
   }));
   ipcMain.handle('versions:list', (_event, skip: number): Promise<Version[] | Problem> => inProject((folder) => listVersions(folder, skip)));
   ipcMain.handle('versions:files', (_event, id: string): Promise<ChangedFile[] | Problem> => inProject((folder) => versionFiles(folder, id)));
@@ -811,10 +810,17 @@ async function testVersions(testDir: string): Promise<void> {
   expect('the state of a new project', before.state, 'not-started');
   await startVersions(project, ['main.pdf']);
   expect('the list of files', await changes(), ['new .gitignore', 'new main.tex', 'new parts/[a] é.tex']);
-  expect('the author', await hasAuthor(project), false);
-  await setAuthor({ name: 'Ané Test', email: 'test@example.com' });
-  expect('the author for all projects', await getAuthor(), { name: 'Ané Test', email: 'test@example.com' });
-  expect('the author', await hasAuthor(project), true);
+  const nobody = { name: '', email: '' };
+  const tester = { name: 'Ané Test', email: 'test@example.com' };
+  expect('the author at first', await getAuthor(project), { forAll: nobody, inProject: null });
+  expect('a version without an author', await saveVersion(project, ['main.tex'], 'No').then(() => 'saved', (error: Error) => error.message.startsWith('Git does not know your name')), true);
+  await setAuthor(tester, null);
+  expect('the author for all projects', [await getAuthor(project), await getAuthor(null)], [{ forAll: tester, inProject: null }, { forAll: tester, inProject: null }]);
+  const own = { name: 'Only Here', email: 'here@example.com' };
+  await setAuthor(own, project);
+  expect('the author of one project', [await getAuthor(project), await getAuthor(null)], [{ forAll: tester, inProject: own }, { forAll: tester, inProject: null }]);
+  const configFile = path.join(project, '.git', 'config');
+  await fs.promises.writeFile(configFile, (await fs.promises.readFile(configFile, 'utf8')).replace(/\[user\][^[]*/, ''));
 
   // A Git chosen by hand comes first while it runs. Another program is never started, whatever it is.
   const automatic = await gitInfo();
