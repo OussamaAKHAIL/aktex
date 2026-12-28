@@ -1,6 +1,6 @@
 {
   "name": "aktext",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "AKTeX — Offline LaTeX editor for Windows",
   "main": "dist/main/index.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && tsc -p tsconfig.node.json && node scripts/build-renderer.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node scripts/start-electron.cjs",
-    "test": "npm run build && node scripts/check-visual.cjs && node scripts/check-signs.cjs && node scripts/smoke-test.cjs",
+    "test": "npm run build && node scripts/check-visual.cjs && node scripts/check-signs.cjs && node scripts/check-edits.cjs && node scripts/smoke-test.cjs",
     "dist": "npm run build && electron-builder --publish never",
     "package:win": "electron-builder --win nsis --x64 --publish never",
     "lint": "eslint src --ext .ts"

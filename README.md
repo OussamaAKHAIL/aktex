@@ -85,13 +85,13 @@ No internet required. No subscription. Just write and compile.
 - **Table generator** — fill in a grid, choose lines, alignment and row height, and drag the columns to the widths you want
 - **Plot generator** — functions of x, or lines, points and bars from a table that you type, paste from Excel or open as CSV, shown while you type; click the title, a name or a curve to change its text, color or line
 - **Code boxes** — 21 languages, Arduino included, with line numbers, frame and your own colors
-- **Edit again** — put the cursor in a table, plot, code box, image or formula and click the pencil to change it in the window that made it
+- **Edit again** — put the cursor in a table, plot, code box, image, list or formula and click the pencil to change it in the window that made it
 - **Titles** — turn a line into a section or subsection, and back, with one button
-- **Lists and links** — eight kinds of list, and links with your own text and color
+- **Lists and links** — eight kinds of list in a window, with checkboxes to tick, and links with your own text and color
 - **Text style** — bold, italic, underline, fonts, sizes, text color and highlight
 - **Symbol picker** — Greek letters, operators, relations, arrows and sets
 - **Formula editor and viewer** — offline KaTeX preview, also when you hover over a formula
-- **Images** — copied into `figures/` and wrapped in a `figure` environment
+- **Images** — copied into `figures/`, as large as you say in percent, and exactly where your cursor is
 - **Packages load themselves** — a missing `\usepackage` line is added to your document automatically
 
 **Compile and read**
