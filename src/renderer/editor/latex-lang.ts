@@ -63,6 +63,11 @@ export const latexExtension: Extension = [
   syntaxHighlighting(latexHighlightStyle),
 ];
 
+/** Whether a file is colored as LaTeX, judged by its name. */
+export function isLatexFile(filePath: string): boolean {
+  return /\.(tex|bib|sty|cls|txt|bbl|def|tikz|ltx|dtx)$/i.test(filePath);
+}
+
 // ── Autocomplete ──────────────────────────────────────────────────────────────
 
 const LATEX_COMMANDS = [

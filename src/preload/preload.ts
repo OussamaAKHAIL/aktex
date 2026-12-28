@@ -1,5 +1,6 @@
 // AKTeX — the renderer's deliberately small, typed IPC surface.
 import { contextBridge, ipcRenderer } from 'electron';
+import type { Author, ChangedFile, GitInfo, Version, VersionAuthor, VersionStatus } from '../main/git';
 
 export interface FileNode {
   name: string;
@@ -22,6 +23,7 @@ export interface Look {
 export interface CompilerStatus {
   available: boolean;
   label: string;
+  name: string | null;
   directory: string | null;
   chosen: string | null;
   warning: string | null;
@@ -53,6 +55,7 @@ export interface AboutDetails {
 
 export type CreateResult = { path: string } | { error: string };
 export type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
+export type Problem = { error: string };
 
 export interface ImagePickResult {
   path: string;
@@ -143,6 +146,20 @@ contextBridge.exposeInMainWorld('aktext', {
     ipcRenderer.invoke('image:import', { sourcePath, projectPath, documentFolder }),
   exportZip: (): Promise<boolean> => ipcRenderer.invoke('project:export-zip'),
   importZip: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:import-zip'),
+  versionStatus: (): Promise<VersionStatus | Problem> => ipcRenderer.invoke('versions:status'),
+  startVersions: (pdfs: string[]): Promise<Problem | null> => ipcRenderer.invoke('versions:start', pdfs),
+  trustVersions: (): Promise<Problem | null> => ipcRenderer.invoke('versions:trust'),
+  getVersionAuthor: (): Promise<VersionAuthor> => ipcRenderer.invoke('versions:author'),
+  setVersionAuthor: (author: Author, isForProject: boolean): Promise<string | null> => ipcRenderer.invoke('versions:author-set', { author, isForProject }),
+  gitInfo: (): Promise<GitInfo> => ipcRenderer.invoke('git:info'),
+  chooseGit: (): Promise<string | null> => ipcRenderer.invoke('git:choose'),
+  detectGit: (): Promise<void> => ipcRenderer.invoke('git:detect'),
+  saveVersion: (files: string[], message: string): Promise<Problem | null> => ipcRenderer.invoke('versions:save', { files, message }),
+  listVersions: (skip: number): Promise<Version[] | Problem> => ipcRenderer.invoke('versions:list', skip),
+  versionFiles: (id: string): Promise<ChangedFile[] | Problem> => ipcRenderer.invoke('versions:files', id),
+  readVersion: (file: string, version: string | null): Promise<OpenedFile | null> => ipcRenderer.invoke('versions:read', { file, version }),
+  restoreVersion: (file: string, version: string): Promise<CreateResult | null> => ipcRenderer.invoke('versions:restore', { file, version }),
+  openGitSite: (): void => ipcRenderer.send('versions:site'),
   getLook: (): Look & { isMaximized: boolean } => ipcRenderer.sendSync('look:get') as Look & { isMaximized: boolean },
   setLook: (change: Partial<Look>): Promise<void> => ipcRenderer.invoke('look:set', change),
   openCompilerSite: (name: 'miktex' | 'texlive'): void => ipcRenderer.send('compiler:site', name),

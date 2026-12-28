@@ -1,5 +1,6 @@
 // AKTeX — style: the colors of the whole app and the buttons of its window, chosen in
 // Settings. The colors themselves are in index.html, under [data-theme="…"].
+import { createPart, createRow } from './settings-rows';
 
 const THEMES = { aktex: 'AKTeX', midnight: 'Midnight', daylight: 'Daylight' };
 const WINDOW_BUTTONS = { circles: 'Like Mac', windows: 'Like Windows' };
@@ -36,29 +37,28 @@ function windowPreview(name: string): string {
 }
 
 /** A row of cards to choose one from. */
-function choices(group: string, title: string, names: Record<string, string>, current: string | undefined, preview: (name: string) => string): string {
-  const cards = Object.entries(names).map(([name, label]) => `
+function choices(group: string, title: string, names: Record<string, string>, current: string | undefined, preview: (name: string) => string): HTMLElement {
+  const list = document.createElement('div');
+  list.className = 'style-list';
+  list.setAttribute('role', 'radiogroup');
+  list.setAttribute('aria-label', title);
+  list.innerHTML = Object.entries(names).map(([name, label]) => `
       <label class="style-card">
         <input type="radio" name="${group}" value="${name}" ${name === current ? 'checked' : ''} />
         ${preview(name)}
         ${label}
-      </label>`);
-  return `
-    <h4 id="${group}-title">${title}</h4>
-    <div class="style-list" role="radiogroup" aria-labelledby="${group}-title">${cards.join('')}
-    </div>`;
+      </label>`).join('');
+  return createRow({ title, content: list });
 }
 
-/** The “Style” part of Settings. A choice shows at once. */
-export function createStyleChooser(): HTMLElement {
-  const section = document.createElement('section');
+/** The “Appearance” part of Settings. */
+export function createLookPart(): HTMLElement {
+  const section = createPart('Appearance', 'A choice shows at once.');
   const page = document.documentElement.dataset;
-  section.className = 'styles';
-  section.setAttribute('aria-labelledby', 'style-title');
-  section.innerHTML = `
-    <h3 class="settings-label" id="style-title">Style</h3>
-    ${choices('theme', 'Theme', THEMES, page.theme, themePreview)}
-    ${choices('window', 'Window buttons', WINDOW_BUTTONS, page.window, windowPreview)}`;
+  section.append(
+    choices('theme', 'Theme', THEMES, page.theme, themePreview),
+    choices('window', 'Window buttons', WINDOW_BUTTONS, page.window, windowPreview),
+  );
   section.addEventListener('change', (event) => {
     const { name, value } = event.target as HTMLInputElement;
     page[name] = value;
