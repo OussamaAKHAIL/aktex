@@ -11,14 +11,14 @@ type IconName =
   | 'new-file' | 'folder' | 'folder-open' | 'save' | 'compile' | 'stop'
   | 'search' | 'bib' | 'export' | 'import' | 'settings'
   | 'chevron-left' | 'chevron-right' | 'zoom-out' | 'zoom-in' | 'synctex'
-  | 'file-tex' | 'file-bib' | 'file-pdf' | 'file-image' | 'close' | 'plus'
+  | 'file-tex' | 'file-bib' | 'file-pdf' | 'file-image' | 'close' | 'plus' | 'minus'
   | 'undo' | 'redo' | 'ai' | 'magic' | 'reference' | 'formula'
   | 'formula-view' | 'table' | 'edit' | 'image' | 'omega' | 'more'
   | 'arrow-left' | 'arrow-right' | 'chevron-down'
   | 'sync-code' | 'sync-pdf' | 'fit-width' | 'fit-page'
   | 'terminal' | 'outline' | 'panel-left' | 'file' | 'check' | 'warning'
   | 'error'
-  | 'trash' | 'log-files' | 'log-open' | 'log-close' | 'plot' | 'text-style' | 'code'
+  | 'trash' | 'log-files' | 'log-open' | 'log-close' | 'plot' | 'visual' | 'text-style' | 'code'
   | 'heading' | 'text-color' | 'highlight' | 'link';
 
 const COMMON = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
@@ -47,6 +47,8 @@ const SYMBOLS: Record<IconName, string> = {
   close: `<line x1="4.5" y1="4.5" x2="11.5" y2="11.5"/><line x1="11.5" y1="4.5" x2="4.5" y2="11.5"/>`,
   plus: `<line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/>`,
 
+  minus: `<line x1="3" y1="8" x2="13" y2="8"/>`,
+
   // ── Code toolbar / tools ────────────────────────────────────────────────
   undo: `<path d="M5.5 4.5L2.5 7.5l3 3"/><path d="M2.5 7.5H10a3.5 3.5 0 010 7H8"/>`,
   redo: `<path d="M10.5 4.5l3 3-3 3"/><path d="M13.5 7.5H6a3.5 3.5 0 000 7h2"/>`,
@@ -74,6 +76,7 @@ const SYMBOLS: Record<IconName, string> = {
   check: `<path d="M3 8.5l3.2 3L13 4.8"/>`,
   warning: `<path d="M8 2.2l6 10.8H2L8 2.2z"/><path d="M8 6v3.2"/><circle cx="8" cy="11.2" r=".7" fill="currentColor" stroke="none"/>`,
   plot: `<path d="M2.5 2.5v11h11"/><path d="M4.8 10.5l2.7-4 2.6 2 3.4-5"/>`,
+  visual: `<rect x="2.5" y="1.8" width="11" height="12.4" rx="1.4"/><path d="M5 4.8h6M5 7h3.5"/><path d="M5 11.6l2-2.1 1.4 1.3L10 9l1.2 1.4"/>`,
   'text-style': `<path d="M4 10.3L8 2.3l4 8M5.4 7.6h5.2"/><path d="M3 13.6h10"/>`,
   heading: `<path d="M3.5 3v10M12.5 3v10M3.5 8h9"/>`,
   'text-color': `<path d="M4.4 9.6L8 1.9l3.6 7.7M5.6 7h4.8"/><path d="M2.8 13.6h10.4" stroke="#e5484d" stroke-width="2.6"/>`,

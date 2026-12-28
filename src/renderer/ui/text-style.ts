@@ -11,6 +11,8 @@ export interface TextStyle {
   whole: string | null;
   /** The LaTeX right before text that has a style of this kind: a new one replaces it. */
   old: RegExp;
+  /** Changes the space between lines too, which LaTeX sets at the end of a paragraph. */
+  isSize?: true;
   /** Only takes the style of this kind away. */
   isNone?: true;
 }
@@ -57,10 +59,16 @@ const none = (old: RegExp): TextStyle => ({ command: null, math: null, whole: nu
 /** At the end: a command that takes no argument, so braces after it are not its own. */
 const SWITCH = /\\(?:selectfont|(?:rm|sf|tt|normal)family|(?:bf|md)series|(?:it|sc|sl|up)shape|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|item|noindent)\s+$/;
 
+/** Whether `text` from `from` to `to` is one or more paragraphs from start to end. */
+function isParagraph(text: string, from: number, to: number): boolean {
+  return /(?:^|\n[ \t\r]*\n|\\(?:begin|end|label)\{[^{}\n]*\}[ \t\r]*\n|\\(?:chapter|part|(?:sub)*section)\*?(?:\[[^\]\n]*\])?\{[^\n]*\}[ \t\r]*\n)\s*$/.test(text.slice(0, from))
+    && /^[ \t\r]*(?:$|\n[ \t\r]*(?:$|\n|\\(?:(?:begin|end)\{|(?:chapter|part|(?:sub)*section)[*[{])))/.test(text.slice(to));
+}
+
 /** What to put around the text, or why LaTeX cannot do that. */
-function around({ command, math, whole }: TextStyle, text: string, inMath: boolean): { before: string; after: string } | string {
+function around({ command, math, whole }: TextStyle, text: string, inMath: boolean, endsParagraph: boolean): { before: string; after: string } | string {
   // A comment at the end would hide the closing brace.
-  const end = /(?<!\\)%[^\n]*$/.test(text) ? '\n}' : '}';
+  const end = `${/(?<!\\)%[^\n]*$/.test(text) ? '\n' : ''}${endsParagraph ? '\\par' : ''}}`;
   if (inMath) {
     if (math === null) return 'LaTeX does not have that style in formulas.';
     // The box holds text, so the formula starts again inside it.
@@ -81,7 +89,7 @@ export function restyle(style: TextStyle, text: string, from: number, to: number
   let before = text.slice(0, from - old.length);
   // These dollars are the user's own, unless the highlight is itself in a formula.
   const keptMath = old.endsWith('$') && !isInMath(before.length) ? '$' : '';
-  const oldEnd = old.endsWith('$') ? '$}' : '}';
+  const oldEnd = old.endsWith('$') ? '$}' : OLD_SIZE.test(old) && text.startsWith('\\par}', to) ? '\\par}' : '}';
   const isCut = old !== '' && text.startsWith(oldEnd, to) && !/(?<!\\)%[^\n]*$/.test(selected) && !/(?<!\\)(?:\\\\)*\\$/.test(before);
   if (!isCut) {
     if (style.isNone) return 'The selected text has none to remove. Select only the words, without the LaTeX around them.';
@@ -90,13 +98,17 @@ export function restyle(style: TextStyle, text: string, from: number, to: number
   }
 
   const inMath = isInMath(from) && !(isCut && keptMath);
-  const added = around(style, selected, inMath);
+  const isWhole = isParagraph(text, before.length, to + (isCut ? oldEnd.length : 0));
+  // Without a blank line after it, that \par is what ends the paragraph.
+  const keepsPar = isCut && oldEnd === '\\par}' && !isWhole;
+  const added = around(style, selected, inMath, style.isSize === true && (isWhole || keepsPar));
   const isSame = [`${style.command}{`, `${style.math}{`, `${style.math}{$`, `{${style.whole}`].includes(old);
   let result = { before: '', after: '' };
   if (!style.isNone && !(isCut && isSame)) {
     if (typeof added === 'string') return added;
     result = added;
   }
+  if (keepsPar && result.after === '') result.after = `\\par${/^[a-zA-Z]/.test(text.slice(to + oldEnd.length)) ? ' ' : ''}`;
   const isPlain = result.before === '';
   if (isCut && keptMath) result = { before: `${result.before}$`, after: `$${result.after}` };
 
@@ -138,7 +150,7 @@ export function toggleFontPanel(anchor: HTMLElement, onApply: OnApply): void {
     const sizes = addGroup(body, 'Size');
     addButton(sizes, 'Normal', none(OLD_SIZE), onApply);
     for (const [name, command, pixels] of SIZES) {
-      const button = addButton(sizes, name, { command: null, math: null, whole: `\\${command} `, old: OLD_SIZE }, onApply);
+      const button = addButton(sizes, name, { command: null, math: null, whole: `\\${command} `, old: OLD_SIZE, isSize: true }, onApply);
       button.style.fontSize = `${pixels}px`;
       button.title = `\\${command}`;
     }

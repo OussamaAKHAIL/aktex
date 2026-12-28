@@ -50,10 +50,12 @@ const fileMode = new Compartment();
 export interface FileMode {
   isLatex: boolean;
   isReadOnly: boolean;
+  /** The visual mode, or nothing. */
+  visual: Extension;
 }
 
-function modeFor({ isLatex, isReadOnly }: FileMode): Extension {
-  return [isLatex ? latexExtension : [], EditorState.readOnly.of(isReadOnly)];
+function modeFor({ isLatex, isReadOnly, visual }: FileMode): Extension {
+  return [isLatex ? latexExtension : [], EditorState.readOnly.of(isReadOnly), visual];
 }
 
 export function initEditor(
@@ -73,7 +75,7 @@ export function initEditor(
       search({ top: true }),
       // Without Ctrl+Enter, which adds an empty line there: in AKTeX it compiles.
       keymap.of([...defaultKeymap.filter(({ key }) => key !== 'Mod-Enter'), ...historyKeymap, ...completionKeymap, ...searchKeymap]),
-      fileMode.of(modeFor({ isLatex: true, isReadOnly: false })),
+      fileMode.of(modeFor({ isLatex: true, isReadOnly: false, visual: [] })),
       // Always loaded, because its timer can still run when another kind of file comes in front.
       autocompletion({ override: [(context) => (context.state.facet(language) ? latexCompletions(context) : null)], icons: false }),
       EditorState.tabSize.of(2),
@@ -161,7 +163,7 @@ export function setEditorContent(content: string, mode: FileMode): void {
   view.dispatch({ effects: undoHistory.reconfigure(history()) });
 }
 
-/** For a file that another program saved in another encoding. The text and undo history stay. */
+/** For the visual mode, or a file that another program saved in another encoding. The text and undo history stay. */
 export function setEditorMode(mode: FileMode): void {
   view?.dispatch({ effects: fileMode.reconfigure(modeFor(mode)) });
 }
@@ -285,9 +287,9 @@ export function replaceText(from: number, to: number, text: string, cursor = fro
   view.focus();
 }
 
-/** An addition the user did not type: the cursor stays, and undo skips it. */
-export function insertQuietly(offset: number, text: string): void {
-  view?.dispatch({ changes: { from: offset, insert: text }, annotations: Transaction.addToHistory.of(false) });
+/** Changes the user did not type: the cursor stays, and undo skips them. */
+export function changeQuietly(changes: Array<{ from: number; to?: number; insert: string }>): void {
+  view?.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
 }
 
 export function insertBlockAtCursor(text: string): void {

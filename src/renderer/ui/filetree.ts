@@ -133,6 +133,15 @@ export function resetFileTree(): void {
   revealPath = null;
 }
 
+/** Keeps folders open when they, or one around them, are renamed. */
+export function moveOpenFolders(from: string, to: string): void {
+  for (const key of [...openFolders].filter((folder) => isWithin(folder, from))) {
+    openFolders.delete(key);
+    openFolders.add(pathKey(to) + key.slice(pathKey(from).length));
+  }
+  if (targetFolder !== null && isWithin(targetFolder, from)) targetFolder = to + targetFolder.slice(from.length);
+}
+
 /** On the next render, open the folders around `filePath` and scroll to it. */
 export function revealInTree(filePath: string): void {
   revealPath = pathKey(filePath);

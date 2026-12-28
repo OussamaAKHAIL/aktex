@@ -51,6 +51,39 @@ function loadedBy(document: TexFile, files: Map<string, { path: string; names: s
   return loaded;
 }
 
+/** Files loaded this way look for others in their own folder first. */
+const LOADS_FROM_OWN = /\\subfile(?:include)?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}/g;
+
+/**
+ * Where LaTeX looks for the files that each source names, by path key: the folders of the
+ * documents that load it, then its own. For a subfile or an imported file, its own first.
+ */
+export function searchFolders(sources: TexFile[]): Map<string, string[]> {
+  const files = new Map(sources.map(({ path, text }) => [pathKey(path), { path, names: namesIn(text) }]));
+  const documents = sources.filter(isDocument).map((document) => ({ folder: folderOf(document.path), loads: loadedBy(document, files) }));
+  const users = (path: string): string[] => documents.filter(({ loads }) => loads.has(pathKey(path))).map(({ folder }) => folder);
+  const ownFirst = new Set(sources.flatMap(({ path, text }) => {
+    const source = withoutSamples(text);
+    const names = [
+      ...[...source.matchAll(LOADS_FROM_OWN)].map(([, name]) => name.trim()),
+      ...[...source.matchAll(IMPORTS)].map(([, folder, name]) => `${folder.trim()}/${name.trim()}`.replace(/[\\/]+/g, '/')),
+    ];
+    return [folderOf(path), ...users(path)].flatMap((folder) => names.flatMap((name) => [pathKey(`${folder}/${name}`), pathKey(`${folder}/${name}.tex`)]));
+  }));
+  return new Map(sources.map(({ path }) => {
+    const own = folderOf(path);
+    return [pathKey(path), [...new Set(ownFirst.has(pathKey(path)) ? [own, ...users(path)] : [...users(path), own])]];
+  }));
+}
+
+/** The document and every file it loads, itself first. */
+export function filesOf(mainFile: string, sources: TexFile[]): TexFile[] {
+  const main = sources.find(({ path }) => pathKey(path) === pathKey(mainFile));
+  if (!main) return [];
+  const loads = loadedBy(main, new Map(sources.map(({ path, text }) => [pathKey(path), { path, names: namesIn(text) }])));
+  return [main, ...sources.filter((source) => source !== main && loads.has(pathKey(source.path)))];
+}
+
 /** Whether a file can be compiled by itself, so it has a PDF of its own. */
 export function isDocument({ text }: TexFile): boolean {
   return documentStart(text) !== null || documentClass(text) !== null;

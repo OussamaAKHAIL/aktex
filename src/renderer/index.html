@@ -32,8 +32,8 @@
       --border-subtle: #242424;
       --border-hover: #4a4a4a;
       --text-primary: #ede8dc;
-      --text-muted: #8d8a83;
-      --text-dim: #5a5751;
+      --text-muted: #a09c93;
+      --text-dim: #88837a;
       --accent: #c8742a;
       --accent-bright: #e08535;
       --accent-hover: #e08535;
@@ -48,7 +48,7 @@
       --pdf-bg: #282828;
       --pdf-glow: #363636;
       --shade: #000000;
-      --line-number: #4a4a4a;
+      --line-number: #6f6b64;
       --code-command: #c8742a;
       --code-title: #c8742a;
       --code-block: #c8742a;
@@ -892,6 +892,42 @@
       outline: none !important;
     }
 
+    /* ── Visual mode (editor/visual.ts) ──────────────────────────────────── */
+    .cm-visual .cm-content { min-width: 0; font: 14px/1.65 var(--font-ui); } /* a wide formula scrolls, and never widens the text */
+    .cm-visual .cm-gutters { line-height: 23.1px; } /* the lines of the text */
+    :is(.cm-visual-part, .cm-visual-chapter, .cm-visual-section, .cm-visual-subsection, .cm-visual-subsubsection, .cm-visual-paragraph, .cm-visual-subparagraph, .cm-visual-frame, .cm-visual-frametitle, .cm-visual-framesubtitle, .cm-visual-textbf) { font-weight: 700; }
+    .cm-visual-part, .cm-visual-chapter { font-size: 1.9em; line-height: 1.5; }
+    .cm-visual-section, .cm-visual-frame, .cm-visual-frametitle { font-size: 1.5em; line-height: 1.5; }
+    .cm-visual-subsection { font-size: 1.25em; }
+    .cm-visual-subsubsection, .cm-visual-framesubtitle { font-size: 1.1em; }
+    .cm-visual-textit, .cm-visual-emph { font-style: italic; }
+    .cm-visual-underline { text-decoration: underline; text-underline-offset: 3px; }
+    .cm-visual-textsc { font-variant-caps: small-caps; }
+    .cm-visual-textsf { font-family: var(--font-ui); }
+    .cm-visual-texttt, .cm-visual-source { font-family: var(--font-mono); font-size: .93em; }
+    .cm-visual-source { color: var(--text-muted); white-space: pre-wrap; }
+    .cm-visual-drawn { cursor: text; }
+    .cm-visual-drawn .katex { font-size: 1.12em; }
+    .cm-visual-math.display { display: block; padding: 6px; overflow-x: auto; overflow-y: hidden; }
+    .cm-visual-math .katex-display { margin: 0; }
+    div.cm-visual-block { padding: 8px 12px; }
+    .cm-visual-block > .cm-visual-row { display: contents; } /* in a line of text */
+    :is(div.cm-visual-block, .cm-visual-box) > .cm-visual-row { display: flex; flex-wrap: wrap; align-items: center; overflow-x: auto; }
+    :is(div.cm-visual-block, .cm-visual-box) > .cm-visual-row > * { min-width: 0; margin-inline: auto; } /* side by side, with the same room between them */
+    .cm-visual-block img { max-width: 100%; max-height: 420px; object-fit: contain; vertical-align: middle; background: #fff; } /* as on the paper of the PDF */
+    .cm-visual-caption { display: block; padding: 4px 0; text-align: center; overflow-wrap: anywhere; }
+    .cm-visual-block table { border-collapse: collapse; line-height: 1.4; }
+    span.cm-visual-block table { display: inline-table; vertical-align: middle; }
+    .cm-visual-block td { padding: calc(var(--row-height) * .5em - .35em) .6em; border: 0 solid var(--text-muted); vertical-align: top; overflow-wrap: break-word; }
+    .cm-visual-block td:not([rowspan="1"]) { vertical-align: middle; }
+    .cm-visual-block td:empty::before { content: '\200b'; } /* as high as a row with text */
+    .cm-visual-block .line-left { border-left-width: 1px; }
+    .cm-visual-block .line-right { border-right-width: 1px; }
+    .cm-visual-block .line-above { border-top-width: 1px; }
+    .cm-visual-block .line-below { border-bottom-width: 1px; }
+    .cm-visual-block .plot-paper { width: 100%; min-height: 0; padding: 0; border: 0; background: none; }
+    .cm-visual-block .plot-figure { border: 10px solid #fff; background: #fff; } /* the paper of the PDF */
+
     /* ── PDF pane ────────────────────────────────────────────────────────── */
     #pdf-pane {
       width: var(--pdf-width);
@@ -1247,6 +1283,20 @@
     .log-warning { color: var(--log-warn); }
     .log-error { color: var(--log-error); }
     .log-success { color: var(--log-ok); }
+    /* An error in plain words, with LaTeX's own message under it. */
+    .log-line.has-place { cursor: pointer; }
+    .log-line.has-place:hover { background: var(--bg-surface); }
+    .problem-what, .problem-fix { display: block; }
+    .problem-what, .problem-fix { font-family: var(--font-ui); font-size: 12px; }
+    .problem-fix { color: var(--text-primary); }
+    .problem-original { color: var(--text-muted); }
+    .log-line .problem-action { display: flex; width: max-content; height: 26px; margin: 6px 0; padding: 0 10px; font: 600 11px var(--font-ui); }
+    .package-uses { margin: 8px 0; padding-left: 20px; list-style: disc; }
+    #package-download p { margin: 0 0 8px; line-height: 1.55; }
+    #package-download details { margin-bottom: 8px; line-height: 1.55; }
+    #package-download progress { display: block; width: 100%; height: 6px; margin: 10px 0; accent-color: var(--accent-bright); }
+    #package-download progress[hidden], #package-download .dialog-close[hidden] { display: none; }
+    .problem-place { text-align: left; margin-right: 10px; padding: 0; border: 0; background: none; color: var(--accent-bright); font: inherit; text-decoration: underline; cursor: pointer; }
 
     /* ── Context menu ────────────────────────────────────────────────────── */
     #context-menu { display: none; }
@@ -1814,7 +1864,94 @@
     #title-panel .check-row { margin-top: 8px; }
     .color-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; cursor: pointer; }
     .color-btn:hover { border-color: var(--text-primary); }
-    .plot-text { min-height: 110px; }
+    .plot-text { min-height: 128px; }
+    .function-keys { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .plot-data { display: grid; gap: 6px; }
+    .data-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+    .data-tools .btn { height: 26px; padding: 0 8px; font-size: 11px; }
+    .data-scroll::-webkit-scrollbar-corner { background: transparent; }
+    .data-scroll { max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-deep); }
+    /* Each row is a grid, so that rows out of sight cost no time: there can be thousands. */
+    .data-grid { display: block; min-width: calc(var(--columns) * 72px + 40px); }
+    .data-grid thead, .data-grid tbody { display: block; }
+    .data-grid tr { display: grid; grid-template-columns: 40px repeat(var(--columns), minmax(0, 1fr)); }
+    .data-grid tbody tr { content-visibility: auto; contain-intrinsic-height: 27px; }
+    .data-grid th { display: grid; place-items: center; min-height: 20px; padding: 0 6px; border: solid var(--border); border-width: 0 1px 1px 0; background: var(--bg-surface); color: var(--text-muted); font: 500 10px var(--font-ui); }
+    .data-grid thead { position: sticky; top: -1px; z-index: 2; }
+    .data-grid tr > th:first-child { position: sticky; left: 0; z-index: 1; }
+    .data-grid .here { color: var(--accent-bright); font-weight: 700; }
+    .data-grid td { padding: 0; border: solid var(--border); border-width: 0 1px 1px 0; }
+    .data-grid input { display: block; width: 100%; height: 26px; padding: 0 8px; border: 0; outline-offset: -2px; background: none; color: var(--text-primary); font: 12px var(--font-ui); user-select: text; scroll-margin: 24px 0 24px 42px; }
+    .data-grid input:focus { border: 0; outline: 2px solid var(--accent); }
+    .data-grid input[aria-invalid] { outline: 2px solid var(--log-error); }
+    .plot-data:has([data-names]:checked) tbody tr:first-child input { background: var(--bg-surface); font-weight: 600; }
+    .plot-data .check-row { margin: 2px 0 0; }
+    .plot-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+    .plot-columns [hidden] { display: none; }
+    .plot-columns .field-row { margin: 12px 0 0; }
+    .plot-columns summary { width: max-content; margin-top: 6px; color: var(--text-muted); cursor: pointer; }
+    #plot-problem { min-height: 1.5em; margin-top: 4px; }
+    .style-list.plot-kinds { grid-template-columns: repeat(4, 1fr); margin-bottom: 12px; }
+    .plot-picture { display: block; padding: 5px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-field); }
+    .plot-picture svg { display: block; width: 100%; height: 42px; fill: none; stroke: var(--accent-bright); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .plot-picture .axes { stroke: var(--text-dim); stroke-width: 1.5; }
+    .plot-picture .dots { stroke-width: 6; }
+    .plot-picture .filled { fill: var(--accent-bright); stroke-width: 1; }
+
+    #plot-box { width: 330px; }
+    #plot-box [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg-dialog), 0 0 0 4px var(--accent-bright); }
+    #plot-box button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 4px; }
+    .plot-side { display: flex; flex-direction: column; gap: 6px; }
+    .plot-side .plot-paper { flex: 1; }
+
+    /* The plot as in the PDF, so on white paper in every style. */
+    .plot-paper {
+      display: grid;
+      place-content: center;
+      min-height: 300px;
+      padding: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: #fff;
+      color: #000;
+      font: 14px/1.2 KaTeX_Main, 'Times New Roman', serif;
+      forced-color-adjust: none;
+    }
+    .plot-paper.outdated .plot-figure { opacity: .35; }
+    .plot-paper .katex { font-size: 1em; }
+    /* 1em is the size of LaTeX's text, 10 points: the axes are 195 by 162. */
+    .plot-figure { display: grid; grid-template: '. . title .' auto 'y-label y-ticks y-power .' auto 'y-label y-ticks axes legend' 16.2em '. . x-ticks .' auto '. . x-power .' auto '. . x-label .' auto / auto auto 19.5em auto; width: max-content; white-space: nowrap; }
+    .plot-figure svg { display: block; overflow: visible; stroke-width: 1px; }
+    .plot-figure svg svg { overflow: hidden; }
+    .plot-figure svg path { vector-effect: non-scaling-stroke; }
+    .plot-axes { grid-area: axes; width: 19.5em; height: 16.2em; }
+    .plot-grid { stroke: #bfbfbf; }
+    .plot-ticks { stroke: #808080; }
+    .plot-box { fill: none; stroke: #000; }
+    .plot-part { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+    .plot-part > span { display: inline-block; }
+    .plot-part:hover > span, .plot-legend span[data-part]:hover { outline: 1px dashed #808080; outline-offset: 2px; }
+    .plot-part:focus-visible { outline: none; }
+    .plot-part:focus-visible > span { outline: 2px solid #1a5fad; outline-offset: 2px; }
+    .plot-part.missing { color: #767676; font: 11px var(--font-ui); }
+    .plot-curve, .plot-legend [data-part] { cursor: pointer; }
+    .plot-curve { outline: none; }
+    .plot-curve:is(:hover, :focus-visible) { stroke-width: 2.5px; }
+    .plot-hit { fill: none; stroke: transparent; stroke-width: 12px; stroke-linecap: round; pointer-events: stroke; }
+    .plot-title-label { grid-area: title; justify-self: center; margin-bottom: .8em; }
+    /* Turned as a whole: formulas fall apart in vertical text. */
+    .plot-y-label { position: relative; grid-area: y-label; align-self: center; width: 1.4em; height: 0; margin-right: .5em; }
+    .plot-y-label > span { position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%) rotate(-90deg); }
+    .plot-y-ticks { grid-row: 3; display: grid; justify-items: end; align-items: start; margin-right: .35em; }
+    .plot-y-ticks > span { position: relative; grid-area: 1 / 1; line-height: 1; transform: translateY(-50%); }
+    .plot-y-power { grid-area: y-power; }
+    .plot-x-ticks { grid-area: x-ticks; display: grid; justify-items: start; margin-top: .4em; }
+    .plot-x-ticks.lower { margin-top: .8em; }
+    .plot-x-ticks > span { position: relative; grid-area: 1 / 1; width: 0; display: flex; justify-content: center; }
+    .plot-x-power { grid-area: x-power; justify-self: end; margin-right: -1.5em; }
+    .plot-x-label { grid-area: x-label; justify-self: center; margin-top: .3em; }
+    .plot-legend { grid-area: legend; display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; justify-items: center; gap: .25em .3em; height: max-content; margin-left: .6em; padding: .3em .4em; border: 1px solid #000; }
     .color-field { min-width: 90px; }
     .color-field input { width: 100%; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; cursor: pointer; }
     .color-field input:disabled { opacity: .35; }
@@ -1840,6 +1977,14 @@
     .style-card:hover,
     .style-card:has(:checked) { color: var(--text-primary); }
     .style-card input { position: absolute; opacity: 0; pointer-events: none; }
+    #name-prompt .style-list { margin-top: 14px; }
+    .template-picture { display: block; padding: 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-field); }
+    .template-picture svg { display: block; width: 100%; height: 76px; fill: none; stroke-width: 1.4; stroke-linecap: round; }
+    .template-picture .page { fill: var(--bg-panel); stroke: var(--text-dim); }
+    .template-picture .lines { stroke: var(--text-dim); }
+    .template-picture .title { stroke: var(--text-primary); stroke-width: 2.6; }
+    .template-picture .accent { stroke: var(--accent-bright); }
+    .template-picture .bar { fill: var(--accent-bright); }
     /* A small AKTeX in the colors of that style. */
     .style-preview {
       display: grid;
@@ -2100,7 +2245,7 @@
         <i class="traffic max" data-window-button="max" title="Maximize" role="button" aria-label="Maximize window"></i>
       </div>
       <button id="wordmark" type="button" title="Projects" aria-label="Projects"><img src="logo.png" alt="" draggable="false" /></button>
-      <span id="active-path">Untitled — AKTeX</span>
+      <span id="active-path">Untitled&emsp;AKTeX</span>
       <div class="titlebar-actions">
         <button class="icon-btn" id="btn-toggle-log-title" title="Show / hide log panel" aria-label="Show or hide log panel">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-terminal"></use></svg>
@@ -2306,6 +2451,10 @@
               <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-more"></use></svg>
             </button>
           </div>
+          <button class="code-tool sync" id="btn-visual" title="Visual mode: titles, bold text, formulas, pictures, tables and plots look real while you write (Ctrl+Alt+V)" aria-label="Visual mode" aria-pressed="false">
+            <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-visual"></use></svg>
+            <span>Visual</span>
+          </button>
           <button class="code-tool sync" id="btn-code-to-pdf" data-tool="sync" title="Sync selection to PDF — select text, then click" aria-label="Sync selection to PDF">
             <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-sync-code"></use></svg>
             <span>To PDF</span>

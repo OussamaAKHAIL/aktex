@@ -25,6 +25,19 @@ export interface CompilerStatus {
   directory: string | null;
   chosen: string | null;
   warning: string | null;
+  isMiktex: boolean;
+}
+
+export interface MissingPackages {
+  packages: string[];
+  uses: string[];
+  megabytes: number;
+}
+
+export interface FoundPackage {
+  file: string;
+  name: string;
+  title: string;
 }
 
 export interface KnownProject {
@@ -54,7 +67,7 @@ export interface ImageImportResult {
 export type LogType = 'info' | 'error' | 'warning';
 
 contextBridge.exposeInMainWorld('aktext', {
-  compile: (mainFile: string): void => ipcRenderer.send('compile:start', { mainFile }),
+  compile: (mainFile: string, canDownload = false): void => ipcRenderer.send('compile:start', { mainFile, canDownload }),
   stopCompile: (): void => ipcRenderer.send('compile:stop'),
   onCompileLog: (callback: (line: string, type: LogType, run?: number) => void): void => {
     ipcRenderer.on('compile:log', (_event, data: { line: string; type: LogType; run?: number }) => callback(data.line, data.type, data.run));
@@ -68,6 +81,17 @@ contextBridge.exposeInMainWorld('aktext', {
   getCompilerStatus: (): Promise<CompilerStatus> => ipcRenderer.invoke('compiler:status-get'),
   chooseCompiler: (): Promise<string | null> => ipcRenderer.invoke('compiler:choose'),
   detectCompiler: (): Promise<void> => ipcRenderer.invoke('compiler:detect'),
+  findMissingPackages: (): Promise<MissingPackages | null> => ipcRenderer.invoke('packages:missing'),
+  findPackages: (files: string[]): Promise<FoundPackage[] | null> => ipcRenderer.invoke('packages:find', files),
+  downloadPackages: (names: string[]): Promise<string | null> => ipcRenderer.invoke('packages:download', names),
+  stopDownload: (): void => ipcRenderer.send('packages:stop'),
+  updateMiktex: (): void => ipcRenderer.send('packages:update'),
+  /** Returns what ends it. */
+  onDownloadProgress: (callback: (name: string, done: number) => void): (() => void) => {
+    const listener = (_event: unknown, data: { name: string; done: number }): void => callback(data.name, data.done);
+    ipcRenderer.on('packages:progress', listener);
+    return () => { ipcRenderer.removeListener('packages:progress', listener); };
+  },
   syncToPdf: (pdfPath: string, file: string, startLine: number, startCh: number, endLine: number, endCh: number): void =>
     ipcRenderer.send('synctex:toPdf', { pdfPath, file, startLine, startCh, endLine, endCh }),
   syncToEditor: (pdfPath: string, page: number, x: number, y: number): void =>
@@ -99,7 +123,7 @@ contextBridge.exposeInMainWorld('aktext', {
     }) => callback(data));
   },
   openProject: (directory?: string): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:open', directory),
-  createProject: (name: string): Promise<CreateResult | null> => ipcRenderer.invoke('project:create', name),
+  createProject: (name: string, template: string): Promise<CreateResult | null> => ipcRenderer.invoke('project:create', { name, template }),
   listProjects: (): Promise<KnownProject[]> => ipcRenderer.invoke('projects:list'),
   removeProject: (directory: string): Promise<KnownProject[]> => ipcRenderer.invoke('projects:remove', directory),
   refreshProject: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:refresh'),
