@@ -287,7 +287,7 @@ const KINDS: Record<PlotKind, { name: string; picture: string; example: string }
 const PAUSE = 500;
 
 export function openPlotGenerator(target: InsertTarget): void {
-  let placement = '[ht]';
+  let placement = '[H]'; // exactly here: LaTeX moves one with [ht]
   /** What the pencil opened. */
   let opened: Plot | null = null;
   const cards = Object.entries(KINDS).map(([kind, { name, picture }]) => `

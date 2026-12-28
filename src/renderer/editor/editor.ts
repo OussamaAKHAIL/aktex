@@ -19,6 +19,7 @@ import {
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
 import { language } from '@codemirror/language';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
+import { editHighlight } from './edit-highlight';
 import { latexCompletions, latexExtension } from './latex-lang';
 
 export interface EditorSelection {
@@ -41,6 +42,8 @@ export interface EditorCallbacks {
   onChange?: (content: string) => void;
   onSelectionChange?: (selection: EditorSelection) => void;
   onCursorMove?: (line: number) => void;
+  /** The pencil on what the cursor is in. */
+  onEdit?: () => void;
 }
 
 let view: EditorView | null = null;
@@ -115,6 +118,7 @@ export function initEditor(
       // Without Ctrl+Enter, which adds an empty line there: in AKTeX it compiles.
       keymap.of([...defaultKeymap.filter(({ key }) => key !== 'Mod-Enter'), ...historyKeymap, ...completionKeymap, ...searchKeymap]),
       fileMode.of(modeFor({ isLatex: true, isReadOnly: false, visual: [] })),
+      callbacks.onEdit ? editHighlight(callbacks.onEdit) : [],
       // Always loaded, because its timer can still run when another kind of file comes in front.
       autocompletion({ override: [(context) => (context.state.facet(language) ? latexCompletions(context) : null)], icons: false }),
       EditorState.tabSize.of(2),
