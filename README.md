@@ -77,6 +77,7 @@ No internet required. No subscription. Just write and compile.
 - **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename, delete and compile from the right-click menu. Logs, the compiled PDF and other files made by LaTeX are in a list of their own
 - **Outline** — live section navigation that follows `\input` and `\include`
 - **Editor** — CodeMirror 6 with LaTeX highlighting, autocomplete, and visual line wrapping that never changes your source
+- **Version control** — save versions of your project with the Git on your PC, compare them word by word, and put an older version of a file back; choose another Git or your name in Settings; nothing leaves your PC
 - **Safe with other programs** — files changed by Git or OneDrive are reloaded, and AKTeX asks before replacing someone else's changes
 
 **Insert**
@@ -107,10 +108,10 @@ No internet required. No subscription. Just write and compile.
 
 **And also**
 
-- **ZIP import / export** — Overleaf-compatible
+- **ZIP import / export** — Overleaf-compatible, without the history of Git
 - **Resizable panes**
 - **Style** — AKTeX (dark, inspired by the logo), Midnight or the light Daylight, and window buttons like Mac or like Windows, chosen in Settings
-- **About AKTeX** — version, details for a bug report, and all licenses, at the bottom of Settings
+- **About AKTeX** — version, details for a bug report, and all licenses, in Settings
 
 ---
 
@@ -249,11 +250,13 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] Reliable `npm run dev` launch (clears `ELECTRON_RUN_AS_NODE`)
 - [x] Installer force-closes running copies and recovers locked uninstaller files
 - [x] Homepage, new projects, folders in the project tree
-- [x] Settings: compiler choice, style and About AKTeX
+- [x] Settings: LaTeX, Git and your name in versions, style and About AKTeX
 - [x] Table, plot and code box generators, symbol picker, styles and colors
 - [x] LaTeX packages added automatically
 - [x] Several documents per project, other file formats, editing inserted blocks
 - [x] Visual mode, templates, live plots, errors in plain words, downloads of missing MiKTeX packages
+- [x] Version control on your PC: saved versions, comparing, history
+- [ ] Branches and GitHub in version control
 - [ ] Reference insertion, more settings (font size)
 - [ ] Code signing for Windows distribution
 
@@ -264,7 +267,7 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - Text typed in the last half second before closing AKTeX may not be saved. Press `Ctrl + S` first.
 - Windows x64 only, and compiling uses `pdflatex`.
 
-Found something else? Use **Report a problem** at the bottom of Settings, or open an
+Found something else? Use **Report a problem** in Settings, under About AKTeX, or open an
 [issue](https://github.com/OussamaAKHAIL/aktex/issues/new).
 
 ---

@@ -58,6 +58,45 @@ function modeFor({ isLatex, isReadOnly, visual }: FileMode): Extension {
   return [isLatex ? latexExtension : [], EditorState.readOnly.of(isReadOnly), visual];
 }
 
+/** The look of the text, also in a comparison. */
+export const editorTheme = EditorView.theme({
+  '&': { backgroundColor: 'var(--bg-panel)', height: '100%', color: 'var(--text-primary)' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--bg-panel)',
+    color: 'var(--line-number)',
+    border: 'none',
+    paddingRight: '4px',
+  },
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
+  '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
+  '.cm-scroller': {
+    fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+    overflow: 'auto',
+  },
+  '.cm-content': { caretColor: 'var(--accent-bright)', padding: '6px 0' },
+  '.cm-line': { padding: '0 10px 0 6px' },
+  '.cm-lineWrapping': { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' },
+  '.cm-cursor': { borderLeftColor: 'var(--accent-bright)' },
+  '.cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 25%, transparent) !important' },
+  '&.cm-focused .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent) !important' },
+  '.cm-panels': { backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)', borderColor: 'var(--border)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', outline: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)' },
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--accent-bright) 45%, transparent)' },
+  '.cm-tooltip': {
+    overflow: 'hidden',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--radius)',
+    backgroundColor: 'var(--bg-surface)',
+    color: 'var(--text-primary)',
+    boxShadow: '0 12px 32px color-mix(in srgb, var(--shade) 73.3%, transparent)',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { padding: '4px', fontFamily: 'var(--font-mono)', fontSize: '12px' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: '4px', lineHeight: '1.5' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'color-mix(in srgb, var(--accent) 32%, transparent)', color: 'var(--text-primary)' },
+  '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-bright)' },
+}, { dark: true });
+
 export function initEditor(
   container: HTMLElement,
   initialContent: string = '',
@@ -88,43 +127,7 @@ export function initEditor(
           }
         }
       }),
-      EditorView.theme({
-        '&': { backgroundColor: 'var(--bg-panel)', height: '100%', color: 'var(--text-primary)' },
-        '.cm-gutters': {
-          backgroundColor: 'var(--bg-panel)',
-          color: 'var(--line-number)',
-          border: 'none',
-          paddingRight: '4px',
-        },
-        '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
-        '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
-        '.cm-scroller': {
-          fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
-          overflow: 'auto',
-        },
-        '.cm-content': { caretColor: 'var(--accent-bright)', padding: '6px 0' },
-        '.cm-line': { padding: '0 10px 0 6px' },
-        '.cm-lineWrapping': { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' },
-        '.cm-cursor': { borderLeftColor: 'var(--accent-bright)' },
-        '.cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 25%, transparent) !important' },
-        '&.cm-focused .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent) !important' },
-        '.cm-panels': { backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)', borderColor: 'var(--border)' },
-        '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
-        '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', outline: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)' },
-        '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--accent-bright) 45%, transparent)' },
-        '.cm-tooltip': {
-          overflow: 'hidden',
-          border: '1px solid var(--border-strong)',
-          borderRadius: 'var(--radius)',
-          backgroundColor: 'var(--bg-surface)',
-          color: 'var(--text-primary)',
-          boxShadow: '0 12px 32px color-mix(in srgb, var(--shade) 73.3%, transparent)',
-        },
-        '.cm-tooltip.cm-tooltip-autocomplete > ul': { padding: '4px', fontFamily: 'var(--font-mono)', fontSize: '12px' },
-        '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: '4px', lineHeight: '1.5' },
-        '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'color-mix(in srgb, var(--accent) 32%, transparent)', color: 'var(--text-primary)' },
-        '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-bright)' },
-      }, { dark: true }),
+      editorTheme,
     ],
   });
 
