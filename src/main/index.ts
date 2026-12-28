@@ -5,12 +5,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import archiver = require('archiver');
-import unzipper from 'unzipper';
 import { canExecute, compile, compilerName, compilerVersion, detectCompiler, hasExecutable, isCompiling, LogType, stopCompilation } from './compiler';
 import { getSettings, KnownProject, loadSettings, Look, rememberProject, updateSettings } from './settings';
 import { downloadPackages, findMissingPackages, findPackages, isMiktex, openMiktexUpdates, stopDownload } from './miktex';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
+import { Author, ChangedFile, getAuthor, gitInfo, GitInfo, gitVersion, hasAuthor, hasUnsavedChanges, listVersions, readVersion, restoreFile, saveVersion, setAuthor, startVersions, useGit, Version, versionFiles, VersionStatus, versionStatus } from './git';
 import { TEMPLATES } from './templates';
+import { OpenedFile, openText, sizeProblem, toLf, withLineEndsOf } from './text';
+import { exportZip, importZip } from './zip';
 
 interface FileNode {
   name: string;
@@ -26,7 +28,7 @@ interface ProjectPayload {
 }
 
 type CreateResult = { path: string } | { error: string };
-type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
+type Problem = { error: string };
 
 /** Goes into public bug reports, so it never holds a path, a file name or a user name. */
 interface AboutDetails {
@@ -36,19 +38,19 @@ interface AboutDetails {
 }
 
 const ISSUES_URL = 'https://github.com/OussamaAKHAIL/aktex/issues/new';
+const GIT_URL = 'https://git-scm.com/download/win';
 
 interface CompilerStatus {
   available: boolean;
   label: string;
+  /** How to call it, such as “TeX Live 2026”. Null when it is of another kind, or there is none. */
+  name: string | null;
   directory: string | null;
   /** The folder chosen in Settings, even when it could not be used. */
   chosen: string | null;
   warning: string | null;
   isMiktex: boolean;
 }
-
-/** Larger files would freeze the editor. */
-const LARGEST_TEXT = 20 * 1024 * 1024;
 
 /** Never listed in the project tree. */
 const HIDDEN_ENTRIES = ['node_modules', '.git', 'dist', 'release'];
@@ -324,8 +326,10 @@ function createWindow(): void {
 }
 
 function compilerStatus(): CompilerStatus {
+  const name = compilerDirectory && compilerName(compilerDirectory);
   return {
     available: Boolean(compilerDirectory),
+    name: name === compilerDirectory ? null : name,
     label: compilerDirectory ? `Ready · ${path.basename(compilerDirectory)} · pdflatex` : 'LaTeX compiler not found',
     directory: compilerDirectory,
     chosen: getSettings().compilerDir,
@@ -383,6 +387,28 @@ async function chooseCompiler(): Promise<string | null> {
   return null;
 }
 
+async function changeGit(file: string | null): Promise<void> {
+  await saved(updateSettings(() => ({ gitPath: file })));
+  useGit(file);
+}
+
+/** Let the user pick git.exe. Returns why it was refused, or null. */
+async function chooseGit(): Promise<string | null> {
+  const { file } = await gitInfo();
+  const result = await dialog.showOpenDialog({
+    title: 'Choose git.exe',
+    defaultPath: file ?? undefined,
+    properties: ['openFile'],
+    filters: [{ name: 'git', extensions: ['exe'] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  if (!await gitVersion(result.filePaths[0])) {
+    return file ? 'That file is not Git, so AKTeX keeps using this one.' : 'That file is not Git. Choose git.exe, in the folder cmd or bin of Git.';
+  }
+  await changeGit(result.filePaths[0]);
+  return null;
+}
+
 /** A settings file that cannot be written must not stop what the user is doing. */
 async function saved(write: Promise<void>): Promise<void> {
   try {
@@ -413,6 +439,44 @@ async function openProject(directory: string): Promise<ProjectPayload> {
   currentProject = directory;
   await saved(rememberProject(directory));
   return payload;
+}
+
+/** Runs something of version control in the open project. */
+async function inProject<T>(action: (folder: string) => Promise<T>): Promise<T | Problem> {
+  if (!currentProject) return { error: 'Open a project first.' };
+  try {
+    return await action(currentProject);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function isTrusted(folder: string): boolean {
+  return getSettings().trusted.some((known) => known.toLowerCase() === folder.toLowerCase());
+}
+
+async function trust(folder: string): Promise<void> {
+  if (!isTrusted(folder)) await saved(updateSettings(({ trusted }) => ({ trusted: [...trusted, folder] })));
+}
+
+/** Asks first when the file has changes that would be lost. Null when the user keeps them. */
+async function restoreInProject(folder: string, file: string, version: string): Promise<CreateResult | null> {
+  if (await hasUnsavedChanges(folder, file)) {
+    const options: Electron.MessageBoxOptions = {
+      type: 'warning',
+      title: 'Put back an older version',
+      message: `Replace “${path.basename(file)}”?`,
+      detail: 'It has changes that are not in any version yet. They will be lost.',
+      buttons: ['Replace', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const window = getWindow();
+    const answer = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+    if (answer.response !== 0) return null;
+  }
+  return { path: await restoreFile(folder, file, version) };
 }
 
 function sendCompileLog(line: string, type: LogType, run?: number): void {
@@ -499,14 +563,10 @@ function registerIpc(): void {
   ipcMain.handle('project:refresh', async (): Promise<ProjectPayload | null> => currentProject ? projectPayload(currentProject) : null);
   ipcMain.handle('project:current', async (): Promise<ProjectPayload | null> => currentProject ? openProject(currentProject) : null);
 
-  ipcMain.handle('file:read', async (_event, filePath: string): Promise<string> => fs.promises.readFile(filePath, 'utf8'));
-  // For a tab. Any format opens, as long as it really is text.
+  ipcMain.handle('file:read', async (_event, filePath: string): Promise<string> => toLf(await fs.promises.readFile(filePath, 'utf8')));
   ipcMain.handle('file:open', async (_event, filePath: string): Promise<OpenedFile> => {
-    if ((await fs.promises.stat(filePath)).size > LARGEST_TEXT) return { error: 'it is larger than 20 MB' };
-    const bytes = await fs.promises.readFile(filePath);
-    if (['fffe', 'feff'].includes(bytes.subarray(0, 2).toString('hex'))) return { error: 'it is saved as UTF-16. Save it as UTF-8 in Notepad, then open it again' };
-    if (bytes.includes(0)) return { error: 'it is not text, a picture or a PDF' };
-    return { text: bytes.toString('utf8'), isUtf8: isUtf8(bytes) };
+    const problem = sizeProblem((await fs.promises.stat(filePath)).size); // before it is read
+    return problem ? { error: problem } : openText(await fs.promises.readFile(filePath));
   });
   ipcMain.handle('file:read-binary', async (_event, filePath: string): Promise<Uint8Array> => {
     const buffer = await fs.promises.readFile(filePath);
@@ -520,9 +580,10 @@ function registerIpc(): void {
       throw error; // unreadable is not the same as unchanged
     });
     if (!isUtf8(bytes)) throw new Error('it is not saved as UTF-8, so writing it would damage its accents');
-    const current = bytes.toString('utf8');
+    const old = bytes.toString('utf8');
+    const current = toLf(old);
     if (current !== data.known && current !== data.content && await prefersOutsideVersion(data.path)) return current;
-    await fs.promises.writeFile(data.path, data.content, 'utf8');
+    await fs.promises.writeFile(data.path, withLineEndsOf(old, data.content), 'utf8');
     return null;
   });
   ipcMain.handle('file:create', (_event, data: { directory: string; name: string }): Promise<CreateResult> => {
@@ -610,16 +671,7 @@ function registerIpc(): void {
     if (!projectDirectory) return false;
     const save = await dialog.showSaveDialog({ title: 'Export project', defaultPath: `${path.basename(projectDirectory)}.zip`, filters: [{ name: 'ZIP archive', extensions: ['zip'] }] });
     if (save.canceled || !save.filePath) return false;
-    await new Promise<void>((resolve, reject) => {
-      const output = fs.createWriteStream(save.filePath);
-      const archive = archiver('zip', { zlib: { level: 9 } });
-      output.on('close', resolve);
-      output.on('error', reject);
-      archive.on('error', reject);
-      archive.pipe(output);
-      archive.directory(projectDirectory, false);
-      void archive.finalize();
-    });
+    await exportZip(projectDirectory, save.filePath);
     return true;
   });
   ipcMain.handle('project:import-zip', async (): Promise<ProjectPayload | null> => {
@@ -629,7 +681,9 @@ function registerIpc(): void {
     if (destination.canceled || !destination.filePaths[0]) return null;
     const target = path.join(destination.filePaths[0], path.basename(zip.filePaths[0], '.zip'));
     await fs.promises.mkdir(target, { recursive: true });
-    await fs.createReadStream(zip.filePaths[0]).pipe(unzipper.Extract({ path: target })).promise();
+    if (await importZip(zip.filePaths[0], target)) {
+      getWindow()?.webContents.send('app:problem', 'This ZIP also has a history of Git. AKTeX left it out, because its settings could start programs.');
+    }
     return openProject(target);
   });
 
@@ -669,6 +723,42 @@ function registerIpc(): void {
       });
     });
   });
+  ipcMain.handle('git:info', gitInfo);
+  ipcMain.handle('git:choose', chooseGit);
+  ipcMain.handle('git:detect', () => changeGit(null));
+  let toldAbout: string | null = null;
+  ipcMain.handle('versions:status', async (): Promise<VersionStatus | Problem> => {
+    const { warning } = await gitInfo();
+    if (warning && warning !== toldAbout) getWindow()?.webContents.send('app:problem', `${warning} Open Settings (the gear button) to change this.`);
+    toldAbout = warning;
+    return inProject((folder) => versionStatus(folder, isTrusted(folder)));
+  });
+  ipcMain.handle('versions:start', (_event, pdfs: string[]): Promise<Problem | null> => inProject(async (folder) => {
+    await startVersions(folder, pdfs);
+    await trust(folder); // any hooks in it come from the user's own Git
+    return null;
+  }));
+  ipcMain.handle('versions:trust', (): Promise<Problem | null> => inProject(async (folder) => {
+    await trust(folder);
+    return null;
+  }));
+  ipcMain.handle('versions:author', getAuthor);
+  // Returns why it could not, or null. Settings can change it without a project.
+  ipcMain.handle('versions:author-set', (_event, author: Author): Promise<string | null> =>
+    setAuthor(author).then(() => null, (error: Error) => error.message));
+  ipcMain.handle('versions:save', (_event, { files, message }: { files: string[]; message: string }): Promise<'saved' | 'no-author' | Problem> => inProject(async (folder) => {
+    if (!await hasAuthor(folder)) return 'no-author';
+    await saveVersion(folder, files, message);
+    return 'saved';
+  }));
+  ipcMain.handle('versions:list', (_event, skip: number): Promise<Version[] | Problem> => inProject((folder) => listVersions(folder, skip)));
+  ipcMain.handle('versions:files', (_event, id: string): Promise<ChangedFile[] | Problem> => inProject((folder) => versionFiles(folder, id)));
+  ipcMain.handle('versions:read', (_event, { file, version }: { file: string; version: string | null }): Promise<OpenedFile | null> =>
+    inProject((folder) => readVersion(folder, file, version)));
+  ipcMain.handle('versions:restore', (_event, { file, version }: { file: string; version: string }): Promise<CreateResult | null> =>
+    inProject((folder) => restoreInProject(folder, file, version)));
+  ipcMain.on('versions:site', () => { void shell.openExternal(GIT_URL); });
+
   ipcMain.handle('about:details', aboutDetails);
   ipcMain.handle('about:license', (_event, name: 'aktex' | 'packages'): Promise<string> =>
     fs.promises.readFile(path.join(__dirname, '../renderer', name === 'aktex' ? 'LICENSE.txt' : 'licenses.txt'), 'utf8'));
@@ -694,6 +784,103 @@ function registerIpc(): void {
       mainWindow?.maximize();
     }
   });
+}
+
+/** Version control with the Git of this PC, but not with its settings. */
+async function testVersions(testDir: string): Promise<void> {
+  process.env.GIT_CONFIG_GLOBAL = path.join(testDir, 'gitconfig');
+  const project = path.join(testDir, 'versions é');
+  const write = (name: string, text: string): Promise<void> => fs.promises.writeFile(path.join(project, name), text, 'utf8');
+  const expect = (what: string, got: unknown, wanted: unknown): void => {
+    if (JSON.stringify(got) !== JSON.stringify(wanted)) throw new Error(`Version control: ${what} is ${JSON.stringify(got)} instead of ${JSON.stringify(wanted)}`);
+  };
+  const changes = async (): Promise<string[]> => {
+    const status = await versionStatus(project, false);
+    return status.state === 'ready' ? status.changes.map((change) => `${change.kind} ${change.path}`) : [JSON.stringify(status)];
+  };
+  await fs.promises.mkdir(path.join(project, 'parts'), { recursive: true });
+  await write('main.tex', 'One\r\ntwo words\r\nthree\r\n');
+  await write('parts/[a] é.tex', 'A part\n');
+  await write('main.pdf', 'x');
+  await write('main.aux', 'x');
+  const before = await versionStatus(project, false);
+  if (before.state === 'no-git') {
+    console.log('[SMOKE TEST] There is no Git on this PC, so version control was NOT tested.');
+    return;
+  }
+  expect('the state of a new project', before.state, 'not-started');
+  await startVersions(project, ['main.pdf']);
+  expect('the list of files', await changes(), ['new .gitignore', 'new main.tex', 'new parts/[a] é.tex']);
+  expect('the author', await hasAuthor(project), false);
+  await setAuthor({ name: 'Ané Test', email: 'test@example.com' });
+  expect('the author for all projects', await getAuthor(), { name: 'Ané Test', email: 'test@example.com' });
+  expect('the author', await hasAuthor(project), true);
+
+  // A Git chosen by hand comes first while it runs. Another program is never started, whatever it is.
+  const automatic = await gitInfo();
+  const another = path.join(path.dirname(automatic.file ?? ''), '..', 'bin', 'git.exe');
+  expect('another program', await gitVersion(process.execPath), null);
+  if (fs.existsSync(another)) {
+    useGit(another);
+    expect('a Git chosen by hand', [(await gitInfo()).file, (await gitInfo()).warning], [another, null]);
+  }
+  useGit(path.join(testDir, 'gone', 'git.exe'));
+  const instead = await gitInfo();
+  expect('the Git instead of one that is gone', [instead.file, instead.warning?.endsWith('so AKTeX is using another one.')], [automatic.file, true]);
+  useGit(null);
+  expect('the Git after that', await gitInfo(), automatic);
+
+  // Only the chosen files go in, and the line ends of Windows are no change.
+  await saveVersion(project, ['.gitignore', 'main.tex'], 'First “version”\n\n# with more text');
+  expect('what is left', await changes(), ['new parts/[a] é.tex']);
+  await saveVersion(project, ['parts/[a] é.tex'], 'A part');
+  const read = await readVersion(project, 'main.tex', 'HEAD');
+  expect('the saved text', read, { text: 'One\ntwo words\nthree\n', isUtf8: true });
+  const old = await fs.promises.readFile(path.join(project, 'main.tex'), 'utf8');
+  await write('main.tex', withLineEndsOf(old, toLf(old)));
+  expect('a file saved with the same text', await changes(), []);
+
+  await write('main.tex', withLineEndsOf(old, 'One\nthree words\nthree\n'));
+  await fs.promises.rm(path.join(project, 'parts/[a] é.tex'));
+  expect('the changes', await changes(), ['changed main.tex', 'deleted parts/[a] é.tex']);
+  await saveVersion(project, ['main.tex', 'parts/[a] é.tex'], 'Third');
+  const versions = await listVersions(project, 0);
+  expect('the history', versions.map(({ message, author }) => `${author}: ${message}`), ['Ané Test: Third', 'Ané Test: A part', 'Ané Test: First “version”\n\n# with more text']);
+  expect('the files of a version', await versionFiles(project, versions[0].id), [{ path: 'main.tex', kind: 'changed' }, { path: 'parts/[a] é.tex', kind: 'deleted' }]);
+  expect('a file before the first version', await readVersion(project, 'main.tex', `${versions[2].id}^`), null);
+  await restoreFile(project, 'parts/[a] é.tex', `${versions[0].id}^`);
+  expect('a file that was put back', await changes(), ['new parts/[a] é.tex']);
+  expect('a file that has a version, but not the last one', await hasUnsavedChanges(project, 'parts/[a] é.tex'), false);
+  expect('a file as in the last version', await hasUnsavedChanges(project, 'main.tex'), false);
+  await restoreFile(project, 'main.tex', versions[2].id);
+  expect('a file as in an older version', [await changes(), await hasUnsavedChanges(project, 'main.tex')], [['changed main.tex', 'new parts/[a] é.tex'], false]);
+  await write('main.tex', 'Only here\n');
+  await write('notes.tex', 'Never saved\n');
+  expect('files with text of their own', [await hasUnsavedChanges(project, 'main.tex'), await hasUnsavedChanges(project, 'notes.tex')], [true, true]);
+  expect('a name outside the project', await readVersion(project, '../gitconfig', null).catch(() => 'refused'), 'refused');
+
+  // Git leaves out a path of more than 260 letters, with only a warning, unless it is told not to.
+  const far = `${'far/'.repeat(70)}away.tex`;
+  await fs.promises.mkdir(path.dirname(path.join(project, far)), { recursive: true });
+  await write(far, 'Far\n');
+  await saveVersion(project, [far], 'Far away');
+  expect('a file with a long path', await readVersion(project, far, 'HEAD'), { text: 'Far\n', isUtf8: true });
+  await fs.promises.writeFile(path.join(project, '.git', 'index.lock'), '');
+  expect('a lock that a crash left', await saveVersion(project, ['main.tex'], 'No').then(() => 'saved', (error: Error) => error.message.includes('delete the file index.lock')), true);
+  await fs.promises.rm(path.join(project, '.git', 'index.lock'));
+
+  // Nothing of a project that came from elsewhere may run.
+  const proof = path.join(testDir, 'it-ran');
+  const program = `echo x > "${proof.replace(/\\/g, '/')}"`;
+  await fs.promises.appendFile(path.join(project, '.git', 'config'), `[core]\n\tfsmonitor = ${JSON.stringify(program)}\n[filter "bad"]\n\tclean = ${JSON.stringify(program)}\n`);
+  await write('.gitattributes', '*.tex filter=bad\n');
+  await write('main.tex', 'Changed\n');
+  await fs.promises.mkdir(path.join(project, '.git', 'hooks'), { recursive: true });
+  await write('.git/hooks/pre-commit', `#!/bin/sh\n${program}\n`);
+  expect('a project with programs', await versionStatus(project, false), { state: 'blocked', programs: ['filter.bad.clean', 'hooks/pre-commit'] });
+  expect('a program that ran', fs.existsSync(proof), false);
+  expect('a project that the user trusts', (await versionStatus(project, true)).state, 'ready');
+  console.log('[SMOKE TEST] Version control saves, compares and puts back versions, and starts no program of the project.');
 }
 
 async function runSmokeTest(): Promise<void> {
@@ -793,16 +980,9 @@ async function runSmokeTest(): Promise<void> {
   if (back?.file !== accentFile) throw new Error('SyncTeX does not find a file in a folder with an accent: ' + JSON.stringify([place, back]));
 
   const zipPath = path.join(app.getPath('temp'), `aktex-smoke-export-${Date.now()}.zip`);
-  await new Promise<void>((resolve, reject) => {
-    const output = fs.createWriteStream(zipPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
-    output.on('close', resolve);
-    output.on('error', reject);
-    archive.on('error', reject);
-    archive.pipe(output);
-    archive.directory(testDir, false);
-    void archive.finalize();
-  });
+  await fs.promises.mkdir(path.join(testDir, 'chapé-Ω', '.git'));
+  await fs.promises.writeFile(path.join(testDir, 'chapé-Ω', '.git', 'config'), '[core]');
+  await exportZip(testDir, zipPath);
   if (!fs.existsSync(zipPath) || fs.statSync(zipPath).size === 0) {
     throw new Error('ZIP export failed.');
   }
@@ -810,11 +990,26 @@ async function runSmokeTest(): Promise<void> {
 
   const extractDir = path.join(testDir, 'extracted');
   await fs.promises.mkdir(extractDir, { recursive: true });
-  await fs.createReadStream(zipPath).pipe(unzipper.Extract({ path: extractDir })).promise();
-  if (!fs.existsSync(path.join(extractDir, 'main.tex'))) {
-    throw new Error('ZIP import/extract failed.');
+  if (await importZip(zipPath, extractDir) || !fs.existsSync(path.join(extractDir, 'main.tex')) || fs.existsSync(path.join(extractDir, 'chapé-Ω', '.git'))) {
+    throw new Error('ZIP import/extract failed, or the export has the history of Git.');
   }
-  console.log('[SMOKE TEST] ZIP import/extract verified.');
+  await fs.promises.rm(path.join(testDir, 'chapé-Ω', '.git'), { recursive: true });
+  // A ZIP of another program can hold a history of Git, under any spelling, or a file that wants to go elsewhere.
+  const foreignZip = path.join(testDir, 'foreign.zip');
+  await new Promise<void>((resolve, reject) => {
+    const archive = archiver('zip');
+    archive.on('error', reject);
+    archive.pipe(fs.createWriteStream(foreignZip).on('close', resolve));
+    for (const name of ['main.tex', '.gitignore', '.GIT/config', 'sub/.git./config', 'sub/git~1/hooks/x']) archive.append('x', { name });
+    void archive.finalize();
+  });
+  const foreignDir = path.join(testDir, 'foreign');
+  const hadGit = await importZip(foreignZip, foreignDir);
+  const unpacked = await fs.promises.readdir(foreignDir);
+  if (!hadGit || unpacked.sort().join() !== '.gitignore,main.tex') throw new Error('A ZIP with a history of Git was unpacked as ' + unpacked.join());
+  console.log('[SMOKE TEST] ZIP import/extract verified, without the history of Git.');
+
+  await testVersions(testDir);
 
   const settingsFile = path.join(testDir, 'settings.json');
   await loadSettings(settingsFile);
@@ -858,6 +1053,7 @@ async function runSmokeTest(): Promise<void> {
       hasSplash: Boolean(document.getElementById('splash')),
       hasToolbar: Boolean(document.getElementById('toolbar')),
       hasHome: Boolean(document.getElementById('home')),
+      hasVersions: Boolean(document.getElementById('btn-versions')),
       title: document.title,
     })
   `);
@@ -915,7 +1111,6 @@ async function runSmokeTest(): Promise<void> {
       packages: await window.aktext.readLicense('packages'),
     }))()
   `);
-  testWin.destroy();
   if (about.details.version !== app.getVersion() || !about.aktex.startsWith('MIT License')
     || !['electron 3', 'katex 0', 'pdfjs-dist 4', 'LICENSES.chromium.html'].every((part) => about.packages.includes(part))) {
     throw new Error('The About section is incomplete: ' + JSON.stringify({ ...about, packages: about.packages.slice(0, 200) }));
@@ -932,7 +1127,7 @@ async function runSmokeTest(): Promise<void> {
   }
 
   if (!windowState.hasAktext || !windowState.hasEditor || !windowState.hasPdfPane
-    || !windowState.hasCodeToolbar || !windowState.hasOutline || !windowState.hasToolbar || !windowState.hasHome) {
+    || !windowState.hasCodeToolbar || !windowState.hasOutline || !windowState.hasToolbar || !windowState.hasHome || !windowState.hasVersions) {
     throw new Error('Renderer UI failed to mount properly: ' + JSON.stringify(windowState));
   }
   if (rendererErrors.length > 0) {
@@ -946,6 +1141,7 @@ async function runSmokeTest(): Promise<void> {
   } catch {
     // Ignore temp cleanup errors
   }
+  // Its window stays open until here: closing the last one ends the app, before this line.
   console.log('[SMOKE TEST] ALL TESTS PASSED SUCCESSFULLY!');
 }
 
@@ -967,6 +1163,7 @@ app.whenReady().then(async () => {
   }
 
   await loadSettings(path.join(app.getPath('userData'), 'settings.json'));
+  useGit(getSettings().gitPath);
   compilerReady = findCompiler();
   createWindow();
   await compilerReady;

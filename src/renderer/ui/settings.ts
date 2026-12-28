@@ -1,112 +1,94 @@
-// AKTeX — settings dialog: the LaTeX compiler, the style, and About AKTeX.
+// AKTeX — the Settings window: a menu on the left, and one part at a time next to it.
 import { createAbout } from './about';
 import { icon } from './icons';
-import { askForPackages } from './package-download';
-import { createStyleChooser } from './theme';
+import { createDot } from './settings-rows';
+import { createGitPart, createLatexPart } from './settings-programs';
+import { createLookPart } from './theme';
 
-/** With `getCompiler`, it points at the buttons that lead to a LaTeX compiler. */
-export function openSettings({ getCompiler = false } = {}): void {
+export type SettingsPart = 'latex' | 'git' | 'look' | 'about';
+
+const MENU: Array<{ part: SettingsPart; label: string; iconName: string; startsGroup?: boolean }> = [
+  { part: 'latex', label: 'LaTeX', iconName: 'formula' },
+  { part: 'git', label: 'Version control', iconName: 'branch' },
+  { part: 'look', label: 'Appearance', iconName: 'palette', startsGroup: true },
+  { part: 'about', label: 'About AKTeX', iconName: 'info', startsGroup: true },
+];
+
+/** With a part, it opens there, ready for its first button. */
+export function openSettings(wanted?: SettingsPart): void {
   if (document.getElementById('settings-overlay')) return;
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
   overlay.id = 'settings-overlay';
   overlay.innerHTML = `
-    <div class="dialog" style="width:min(540px,92vw)" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="dialog settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="dialog-head">
         <h2 id="settings-title">Settings</h2>
         <button class="dialog-close" type="button" aria-label="Close settings">${icon('close')}</button>
       </div>
-      <div class="dialog-body">
-        <h3 class="settings-label">LaTeX compiler</h3>
-        <p class="settings-path" data-directory></p>
-        <p class="hint" data-source>Looking for a compiler…</p>
-        <p class="hint" data-packages hidden></p>
-        <p class="hint error" role="alert" data-error></p>
-        <div class="settings-actions">
-          <button class="btn primary" type="button" data-choose>Choose pdflatex.exe…</button>
-          <button class="btn secondary" type="button" data-detect>Find automatically</button>
-          <button class="btn secondary" type="button" data-packages-get hidden>Download packages…</button>
-          <button class="btn secondary" type="button" data-update hidden>Update MiKTeX…</button>
-          <button class="btn tertiary" type="button" data-get="miktex">Get MiKTeX</button>
-          <button class="btn tertiary" type="button" data-get="texlive">Get TeX Live</button>
-        </div>
+      <div class="settings-columns">
+        <nav class="settings-menu" aria-label="Settings"></nav>
+        <div class="settings-pane"></div>
       </div>
     </div>`;
-  overlay.querySelector('.dialog-body')?.append(createStyleChooser(), createAbout());
-  document.getElementById('overlay-root')?.appendChild(overlay);
-
-  const show = (selector: string, text: string): void => {
-    const element = overlay.querySelector(selector);
-    if (element) element.textContent = text;
-  };
-  const button = (selector: string, action: () => void): void => {
-    overlay.querySelector(selector)?.addEventListener('click', action);
-  };
-
-  let latest: string | null = null;
-  /** Offers what MiKTeX does not have yet. */
-  const showPackages = async (directory: string | null): Promise<void> => {
-    const get = overlay.querySelector<HTMLButtonElement>('[data-packages-get]');
-    overlay.querySelector('[data-update]')?.toggleAttribute('hidden', directory === null);
-    latest = directory;
-    const missing = directory && await window.aktext.findMissingPackages();
-    if (directory !== latest) return; // another compiler was chosen meanwhile
-    show('[data-packages]', missing ? `It does not have ${missing.packages.length} of the packages that AKTeX uses.` : '');
-    overlay.querySelector('[data-packages]')?.toggleAttribute('hidden', !missing);
-    if (!get) return;
-    get.hidden = !missing;
-    get.onclick = () => {
-      if (!missing) return;
-      close();
-      askForPackages(missing, directory);
-    };
-  };
-
-  const showCompiler = async (): Promise<void> => {
-    const { directory, chosen, warning, isMiktex } = await window.aktext.getCompilerStatus();
-    show('[data-directory]', directory ?? 'Not found');
-    let source = directory ? 'Found automatically.' : 'If LaTeX is installed, choose its pdflatex.exe. If not, get MiKTeX or TeX Live first.';
-    if (chosen && chosen === directory) source = 'Chosen by you.';
-    overlay.querySelectorAll('[data-get]').forEach((element) => element.classList.toggle('highlighted', getCompiler && !directory));
-    void showPackages(isMiktex ? directory : null);
-    show('[data-source]', warning ? `${warning} ${directory ? '' : source}`.trim() : source);
-  };
-
-  /** Runs one change with the buttons off, then shows the result. */
-  const change = async (action: () => Promise<string | null | void>): Promise<void> => {
-    const buttons = overlay.querySelectorAll<HTMLButtonElement>('.settings-actions button');
-    buttons.forEach((element) => { element.disabled = true; });
-    show('[data-error]', '');
-    try {
-      show('[data-error]', await action() ?? '');
-      await showCompiler();
-    } catch (error) {
-      show('[data-error]', error instanceof Error ? error.message : String(error));
-    }
-    buttons.forEach((element) => { element.disabled = false; });
-  };
+  const find = (selector: string): HTMLElement => overlay.querySelector<HTMLElement>(selector) as HTMLElement;
+  const [menu, pane] = [find('.settings-menu'), find('.settings-pane')];
 
   const close = (): void => {
     overlay.remove();
     document.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('focus', onFocus);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
+    // Escape is for the window in front, which can be one that Settings opened.
+    if (event.key !== 'Escape' || Array.from(document.querySelectorAll('.overlay')).pop() !== overlay) return;
     event.preventDefault();
     close();
   };
 
-  button('[data-choose]', () => { void change(() => window.aktext.chooseCompiler()); });
-  button('[data-detect]', () => { void change(() => window.aktext.detectCompiler()); });
-  button('[data-update]', () => window.aktext.updateMiktex());
-  button('[data-get="miktex"]', () => window.aktext.openCompilerSite('miktex'));
-  button('[data-get="texlive"]', () => window.aktext.openCompilerSite('texlive'));
-  button('.dialog-close', close);
+  const entries = new Map<SettingsPart, HTMLButtonElement>();
+  for (const { part, label, iconName, startsGroup } of MENU) {
+    if (startsGroup) menu.append(document.createElement('hr'));
+    const entry = document.createElement('button');
+    entry.type = 'button';
+    entry.dataset.part = part;
+    entry.innerHTML = `${icon(iconName, 16)}<span></span>`;
+    if (entry.lastElementChild) entry.lastElementChild.textContent = label;
+    entry.addEventListener('click', () => show(part));
+    entries.set(part, entry);
+    menu.append(entry);
+  }
+  /** A dot at the end of the entry, so a program that is missing is seen from every part. */
+  const mark = (part: SettingsPart) => (isFound: boolean): void => {
+    const entry = entries.get(part);
+    entry?.querySelector('.settings-dot')?.remove();
+    entry?.append(createDot(isFound));
+    entry?.setAttribute('aria-label', `${entry.textContent}${isFound ? '' : ', not found'}`);
+  };
+
+  const latex = createLatexPart({ onFound: mark('latex'), close });
+  const git = createGitPart({ onFound: mark('git'), close });
+  const parts: Record<SettingsPart, HTMLElement> = { latex: latex.element, git: git.element, look: createLookPart(), about: createAbout() };
+  pane.append(...Object.values(parts));
+  const show = (part: SettingsPart): void => {
+    for (const { part: other } of MENU) {
+      parts[other].hidden = other !== part;
+      if (other === part) entries.get(other)?.setAttribute('aria-current', 'true');
+      else entries.get(other)?.removeAttribute('aria-current');
+    }
+    pane.scrollTop = 0;
+  };
+  // Git may have been installed meanwhile. LaTeX has a button for it, because looking for that takes longer.
+  const onFocus = (): void => { void git.refresh(); };
+
+  show(wanted ?? 'latex');
+  document.getElementById('overlay-root')?.appendChild(overlay);
+  find('.dialog-close').addEventListener('click', close);
   overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
   document.addEventListener('keydown', onKeyDown, true);
-  overlay.querySelector<HTMLButtonElement>('[data-choose]')?.focus();
-  void change(async () => null).then(() => {
-    // The buttons are off while it looks for the compiler, and lose the focus.
-    if (getCompiler) overlay.querySelector<HTMLButtonElement>('.highlighted')?.focus();
+  window.addEventListener('focus', onFocus);
+  entries.get(wanted ?? 'latex')?.focus();
+  void Promise.all([latex.refresh(), git.refresh()]).then(() => {
+    if (wanted && document.activeElement === entries.get(wanted)) parts[wanted].querySelector<HTMLButtonElement>('.btn')?.focus();
   });
 }

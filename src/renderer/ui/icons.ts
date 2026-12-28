@@ -19,7 +19,7 @@ type IconName =
   | 'terminal' | 'outline' | 'panel-left' | 'file' | 'check' | 'warning'
   | 'error'
   | 'trash' | 'log-files' | 'log-open' | 'log-close' | 'plot' | 'visual' | 'text-style' | 'code'
-  | 'heading' | 'text-color' | 'highlight' | 'link';
+  | 'heading' | 'text-color' | 'highlight' | 'link' | 'branch' | 'palette' | 'info';
 
 const COMMON = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
 
@@ -83,6 +83,9 @@ const SYMBOLS: Record<IconName, string> = {
   highlight: `<path d="M9.7 1.9l3.4 3.4-5.4 4.6-2.6-2.6zM5.1 7.3l-1.4 2.6h3.1l.9-.1"/><path d="M2.8 13.6h10.4" stroke="#f2d024" stroke-width="2.6"/>`,
   link: `<path d="M6.6 4.2H4.8a3.3 3.3 0 000 6.6h1.4M9.4 4.2h1.8a3.3 3.3 0 013.2 2.5M5.6 7.5h4.8"/><path d="M12 9.2v5M9.5 11.7h5"/>`,
   code: `<path d="M5 4.5L1.8 8 5 11.5M11 4.5L14.2 8 11 11.5M9.2 3L6.8 13"/>`,
+  branch: `<circle cx="4.5" cy="3.5" r="1.8"/><circle cx="4.5" cy="12.5" r="1.8"/><circle cx="11.8" cy="5.2" r="1.8"/><path d="M4.5 5.3v5.4"/><path d="M11.7 7c-.3 2.4-2.2 2.5-4.2 2.6-1.4.1-2.5.4-2.9 1.1"/>`,
+  palette: `<path d="M8 2a6 6 0 100 12c1.100 0 1.600-.8 1.300-1.700-.4-1.100.3-2 1.400-2h1.200A2.100 2.100 0 0014 8.200C14 4.700 11.300 2 8 2z"/><circle cx="5.200" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="6.900" cy="5.200" r=".9" fill="currentColor" stroke="none"/><circle cx="10.200" cy="5.600" r=".9" fill="currentColor" stroke="none"/>`,
+  info: `<circle cx="8" cy="8" r="6"/><path d="M8 7.400v3.400"/><circle cx="8" cy="5.100" r=".8" fill="currentColor" stroke="none"/>`,
   'log-files': `<path d="M10.5 4.5V3a1 1 0 00-1-1H3.5a1 1 0 00-1 1v8a1 1 0 001 1H5"/><rect x="5" y="4.5" width="8.5" height="9.5" rx="1"/><path d="M7.2 7.6h4.1M7.2 9.8h4.1M7.2 12h2.4"/>`,
   trash: `<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/><path d="M6.8 7v3.8M9.2 7v3.8"/>`,
   error: `<circle cx="8" cy="8" r="6"/><path d="M6 6l4 4M10 6l-4 4"/>`,
