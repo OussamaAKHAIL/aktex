@@ -107,7 +107,7 @@ import { KnownProject, renderProjects } from './ui/home';
 import { MissingPackages, askForPackages, downloadForDocument, wasPutOff } from './ui/package-download';
 import { openSettings } from './ui/settings';
 import { checkVersions, drawVersions, initVersions, queueVersionCheck, showVersionsOf } from './ui/version-control';
-import type { Author, ChangedFile, GitInfo, Version, VersionStatus } from '../main/git';
+import type { Author, ChangedFile, GitInfo, Version, VersionAuthor, VersionStatus } from '../main/git';
 
 
 interface ProjectPayload { path: string; files: FileNode[]; mainFile: string | null; }
@@ -163,12 +163,12 @@ interface AKTeXApi {
   versionStatus(): Promise<VersionStatus | Problem>;
   startVersions(pdfs: string[]): Promise<Problem | null>;
   trustVersions(): Promise<Problem | null>;
-  getVersionAuthor(): Promise<Author>;
-  setVersionAuthor(author: Author): Promise<string | null>;
+  getVersionAuthor(): Promise<VersionAuthor>;
+  setVersionAuthor(author: Author, isForProject: boolean): Promise<string | null>;
   gitInfo(): Promise<GitInfo>;
   chooseGit(): Promise<string | null>;
   detectGit(): Promise<void>;
-  saveVersion(files: string[], message: string): Promise<'saved' | 'no-author' | Problem>;
+  saveVersion(files: string[], message: string): Promise<Problem | null>;
   listVersions(skip: number): Promise<Version[] | Problem>;
   versionFiles(id: string): Promise<ChangedFile[] | Problem>;
   readVersion(file: string, version: string | null): Promise<OpenedFile | null>;

@@ -13,7 +13,9 @@
 - **Projects of other people** — when the Git settings of a project can start programs on your PC, AKTeX names them
   and uses Git there only after you say that you trust the project.
 - **Your own Git** — in Settings, choose git.exe by hand when AKTeX does not find it, such as a copy on a USB stick.
-- **Your name in versions** — also in Settings: the name and email address that Git writes in each version.
+- **Your name in versions** — before the first version, AKTeX shows the name and email address that Git writes in
+  each version, so nothing is written that you did not see. It asks again when they changed, or when a project came
+  with the name of someone else. Settings changes them, both in one window.
 
 ### Changed
 - **Settings** — a menu on the left, with one part at a time: LaTeX, Version control, Appearance and About AKTeX.
