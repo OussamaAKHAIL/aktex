@@ -1,6 +1,6 @@
 {
   "name": "aktext",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "AKTeX — Offline LaTeX editor for Windows",
   "main": "dist/main/index.js",
   "scripts": {

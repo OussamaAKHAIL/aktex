@@ -88,7 +88,7 @@ interface Answer {
   problem: string;
 }
 
-function run(git: string, folder: string, args: string[], input = ''): Promise<Answer> {
+function run(git: string, folder: string, args: string[], input: string | Buffer = ''): Promise<Answer> {
   // A Git that started AKTeX may have left the place of another project in these, or another author than AKTeX shows.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|(?:AUTHOR|COMMITTER)_\w+)$/i.test(name)));
   return new Promise((resolve) => {
@@ -162,7 +162,7 @@ function explain(problem: string): string {
 }
 
 /** Runs one command in the project. An error holds words for the user. */
-async function command(folder: string, args: string[], input?: string): Promise<Buffer> {
+async function command(folder: string, args: string[], input?: string | Buffer): Promise<Buffer> {
   const git = await findGit();
   if (!git) throw new Error('AKTeX does not find Git any more.');
   const { code, output, problem } = await run(git, folder, args, input);
@@ -282,9 +282,62 @@ export async function saveVersion(folder: string, files: string[], message: stri
   await command(folder, ['commit', '--quiet', '--only', '-m', message, ...names], chosen.map((change) => change.path).join('\0'));
 }
 
+interface Deletion {
+  latest: string;
+  /** The version before the one that goes, or null for the first. */
+  before: string | null;
+  /** Those after it, the oldest first. */
+  later: string[];
+}
+
+/** An error says why this version has to stay. */
+async function planDeletion(folder: string, id: string): Promise<Deletion> {
+  const isThere = (args: string[]): Promise<boolean> => command(folder, args).then((output) => output.length > 0, () => false);
+  if (!await isThere(['symbolic-ref', '--quiet', 'HEAD'])) throw new Error('Git is on no branch here. First go back to a branch, in the program that left it.');
+  if (await isThere(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'])) throw new Error('Another program started to merge versions and did not finish. Finish that there first.');
+  // Each version with the one before it: the latest first, down to this one.
+  const rows = (await command(folder, ['rev-list', '--topo-order', '--parents', 'HEAD', '--not', `${checked(id)}^@`])).toString('utf8').trim().split('\n').map((row) => row.split(' '));
+  if (!rows.some(([version]) => version === id)) throw new Error('It is not in the history any more.');
+  if (!rows.every(([, ...parents], index) => parents.length < 2 && (index === rows.length - 1 || parents[0] === rows[index + 1][0]))) {
+    throw new Error('It, or a later version, joins two others.');
+  }
+  if (await isThere(['for-each-ref', '--count=1', `--contains=${id}`, 'refs/remotes'])) throw new Error('It is online already, for example on GitHub. Deleting it here would not delete it there.');
+  if (await isThere(['for-each-ref', '--count=1', `--contains=${id}`, 'refs/tags'])) throw new Error('Another program put a tag on it, or on a later version.');
+  const all = await records(folder, ['show', '--format=', '--name-only', '--no-renames', '-z', id]);
+  if (all.length > (await versionFiles(folder, id)).length) throw new Error('It also has files outside this project.');
+  return { latest: rows[0][0], before: rows[rows.length - 1][1] ?? null, later: rows.slice(0, -1).map(([version]) => version).reverse() };
+}
+
+/** Whether this version can be deleted. An error says why not. */
+export async function checkDeletion(folder: string, id: string): Promise<void> {
+  await planDeletion(folder, id);
+}
+
+/**
+ * Deletes one version, wherever it is in the history. No file changes. Git names a version by all that is in it,
+ * the one before it too, so the later ones are made again: with the same files, message, author and dates.
+ */
+export async function deleteVersion(folder: string, id: string): Promise<void> {
+  const { latest, before, later } = await planDeletion(folder, id);
+  let last = before;
+  for (const version of later) {
+    const old = await command(folder, ['cat-file', 'commit', version]);
+    const end = old.indexOf('\n\n') + 1;
+    // A signature is only right for the version as it was.
+    const head = old.subarray(0, end).toString('latin1')
+      .replace(/^(?:parent .*|gpgsig.*(?:\n .*)*)\n/gm, '')
+      .replace(/^tree .*\n/, (tree) => (last ? `${tree}parent ${last}\n` : tree));
+    last = (await command(folder, ['hash-object', '-t', 'commit', '-w', '--stdin'], Buffer.concat([Buffer.from(head, 'latin1'), old.subarray(end)]))).toString('utf8').trim();
+  }
+  // All at once, at the end, and only while nothing was saved meanwhile. Until here, nothing changed.
+  await command(folder, last ? ['update-ref', '-m', 'delete a version', 'HEAD', last, latest] : ['update-ref', '-d', 'HEAD', latest]);
+}
+
 /** The latest versions first, one page at a time. */
 export async function listVersions(folder: string, skip: number): Promise<Version[]> {
-  const rows = await records(folder, ['log', '-z', '--encoding=UTF-8', '--format=%H%x1f%an%x1f%at%x1f%B', `--skip=${skip}`, `--max-count=${PAGE}`, '--', '.']);
+  // With a folder, Git leaves out versions that changed nothing in it. That is right only for a part of what Git keeps.
+  const isPart = (await command(folder, ['rev-parse', '--show-prefix'])).toString('utf8').trim() !== '';
+  const rows = await records(folder, ['log', '-z', '--encoding=UTF-8', '--format=%H%x1f%an%x1f%at%x1f%B', `--skip=${skip}`, `--max-count=${PAGE}`, ...(isPart ? ['--', '.'] : [])]);
   return rows.map((row) => {
     const [id, author, seconds, message] = row.split('\x1f');
     return { id, author, time: Number(seconds) * 1000, message: message.trim() };

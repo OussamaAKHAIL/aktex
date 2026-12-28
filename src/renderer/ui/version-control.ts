@@ -3,6 +3,7 @@
 import type { ChangedFile, Version, VersionStatus } from '../../main/git';
 import { confirmAuthor } from './author';
 import { Side, hideComparison, showComparison } from '../editor/compare';
+import { askConfirm } from './confirm';
 import { filesInTree, iconForFile, isBuildFile, isPdf, isViewOnly, pathKey } from './filetree';
 import { icon } from './icons';
 import { escapeHtml, toast } from './toast';
@@ -200,7 +201,7 @@ function drawChanges(changes: ChangedFile[], leftOut: number): void {
   all.checked = changes.length > 0 && ticked.length === changes.length;
   all.indeterminate = ticked.length > 0 && ticked.length < changes.length;
   part<HTMLButtonElement>('btn-save-version').disabled = isSaving || ticked.length === 0;
-  part('btn-save-version').textContent = isSaving ? 'Saving…' : 'Save version';
+  part('btn-save-version').textContent = isSaving ? 'One moment…' : 'Save version';
   part('version-count').textContent = ticked.length === changes.length ? '' : `${ticked.length} of ${changes.length}`;
 
   // Drawing the same again would take the focus from the row that the user is on.
@@ -241,11 +242,15 @@ function drawHistory(): void {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'version-entry';
-    row.title = version.message;
+    row.title = `${version.message}\n\nRight-click to delete it.`;
     row.dataset.version = version.id;
     row.setAttribute('aria-expanded', String(isShown));
     row.innerHTML = `${icon(isShown ? 'chevron-down' : 'chevron-right', 10)}<span><strong>${escapeHtml(titleOf(version))}</strong><small>${escapeHtml(`${dateOf(version)} · ${version.author}`)}</small></span>`;
     row.addEventListener('click', () => { void toggleVersion(version); });
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      showVersionMenu(event.clientX, event.clientY, version);
+    });
     box.append(row);
     if (isShown) {
       const more = version.message.split('\n').slice(1).join('\n').trim();
@@ -253,6 +258,12 @@ function drawHistory(): void {
         const text = document.createElement('p');
         text.className = 'hint version-text';
         text.textContent = more;
+        box.append(text);
+      }
+      if (openVersion?.files.length === 0) {
+        const text = document.createElement('p');
+        text.className = 'hint version-text';
+        text.textContent = 'No file changed in this version.';
         box.append(text);
       }
       box.append(...(openVersion?.files ?? []).map((file) => fileButton(file, () => { void compareVersion(version, file); })));
@@ -382,6 +393,56 @@ async function save(): Promise<void> {
   }
 }
 
+/** The menu of a right click on a version. */
+function showVersionMenu(x: number, y: number, version: Version): void {
+  const menu = part('version-menu');
+  menu.hidden = false;
+  menu.style.left = `${Math.min(x, window.innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+  const remove = part<HTMLButtonElement>('btn-delete-version');
+  remove.onclick = () => { void removeVersion(version); };
+  remove.focus();
+}
+
+/** Asks first. The files of the project and the other versions stay as they are. */
+async function removeVersion(version: Version): Promise<void> {
+  if (isSaving) return;
+  const title = titleOf(version);
+  const root = project;
+  const reason = await window.aktext.checkDeletion(version.id);
+  if (project !== root) return;
+  if (reason) {
+    toast(`AKTeX cannot delete “${title}”. ${reason.error}`, 'error', 10000);
+    return;
+  }
+  const isNewest = status?.state === 'ready' && status.latest === version.id;
+  const isSure = await askConfirm({
+    title: 'Delete this version?',
+    subject: `“${title}”, ${dateOf(version)}`,
+    notes: [
+      `Your files stay as they are now, and so do all other versions.${isNewest ? ' What this version saved is listed under Changes again.' : ''}`,
+      'You cannot go back to this version after that.',
+    ],
+    confirm: 'Delete',
+  });
+  if (!isSure || project !== root) return;
+  isSaving = true;
+  drawVersions();
+  try {
+    const problem = await handlers.inTurn(() => window.aktext.deleteVersion(version.id));
+    if (problem) {
+      toast(`“${title}” was not deleted. ${problem.error}`, 'error', 10000);
+      return;
+    }
+    openVersion = null;
+    hideComparison(); // it can show the version that is gone
+    toast(`Deleted “${title}”.`);
+  } finally {
+    isSaving = false;
+    await checkVersions();
+  }
+}
+
 function setOpen(open: boolean): void {
   if (open && project === null) {
     toast('Open a project first.');
@@ -402,6 +463,17 @@ export function initVersions(versionHandlers: VersionHandlers): void {
   part('btn-versions').addEventListener('click', () => setOpen(!isOpen));
   part('btn-versions-close').addEventListener('click', () => setOpen(false));
   part('btn-save-version').addEventListener('click', () => { void save(); });
+  // Any click closes the menu, also the one on its own button.
+  const closeMenu = (): void => { part('version-menu').hidden = true; };
+  document.addEventListener('click', closeMenu);
+  document.addEventListener('contextmenu', (event) => { if (!(event.target as Element).closest('.version-entry')) closeMenu(); });
+  window.addEventListener('blur', closeMenu);
+  part('version-menu').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' && event.key !== 'Tab') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+  });
   part('version-message').addEventListener('keydown', (event) => {
     if (!event.ctrlKey || event.key !== 'Enter') return;
     event.preventDefault();
