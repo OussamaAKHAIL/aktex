@@ -1386,6 +1386,7 @@
     /* ── Context menu ────────────────────────────────────────────────────── */
     #context-menu { display: none; }
     #context-menu,
+    #version-menu,
     #more-menu {
       position: fixed;
       z-index: 660; /* above the list of build files */
@@ -1415,6 +1416,8 @@
     #context-menu.create-only [data-action="delete"] { display: none; }
 
     #more-menu .context-action { display: flex; align-items: center; gap: 8px; }
+    .confirm-subject { margin-bottom: 10px; color: var(--text-primary); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+    #confirm-prompt .hint { margin-top: 6px; color: var(--text-muted); font-size: 12px; }
     #context-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; padding: 7px 5px 4px; border-top: 1px solid var(--border); }
     #context-colors[hidden] { display: none; }
     #context-colors button { height: 20px; border: 1px solid transparent; border-radius: 4px; background: var(--swatch, none); color: var(--text-muted); font: 13px/1 var(--font-ui); cursor: pointer; }
@@ -2671,6 +2674,11 @@
     <button class="context-action" data-action="rename">Rename</button>
     <button class="context-action danger" data-action="delete">Delete</button>
     <div id="context-colors" role="group" aria-label="Color"></div>
+  </div>
+
+  <!-- Right click on a version in the history. -->
+  <div id="version-menu" role="menu" aria-label="Version" hidden>
+    <button class="context-action danger" id="btn-delete-version" type="button" role="menuitem">Delete…</button>
   </div>
 
   <!-- Less used actions of the top bar. -->

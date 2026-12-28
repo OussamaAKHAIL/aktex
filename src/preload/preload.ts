@@ -155,6 +155,8 @@ contextBridge.exposeInMainWorld('aktext', {
   chooseGit: (): Promise<string | null> => ipcRenderer.invoke('git:choose'),
   detectGit: (): Promise<void> => ipcRenderer.invoke('git:detect'),
   saveVersion: (files: string[], message: string): Promise<Problem | null> => ipcRenderer.invoke('versions:save', { files, message }),
+  checkDeletion: (id: string): Promise<Problem | null> => ipcRenderer.invoke('versions:check-delete', id),
+  deleteVersion: (id: string): Promise<Problem | null> => ipcRenderer.invoke('versions:delete', id),
   listVersions: (skip: number): Promise<Version[] | Problem> => ipcRenderer.invoke('versions:list', skip),
   versionFiles: (id: string): Promise<ChangedFile[] | Problem> => ipcRenderer.invoke('versions:files', id),
   readVersion: (file: string, version: string | null): Promise<OpenedFile | null> => ipcRenderer.invoke('versions:read', { file, version }),
