@@ -38,11 +38,13 @@ No internet required. No subscription. Just write and compile.
 
 **Insert**
 
-- **Table generator** — fill in a grid, choose lines and alignment
+- **Table generator** — fill in a grid, choose lines, alignment and row height, and drag the columns to the widths you want
 - **Plot generator** — functions of x, or lines, points and bars from data typed or pasted from Excel
 - **Code boxes** — 21 languages, Arduino included, with line numbers, frame and your own colors
 - **Edit again** — put the cursor in a table, plot, code box, image or formula and click the pencil to change it in the window that made it
-- **Styles and colors** — bold, italic, size, text color and highlight, in text and in formulas
+- **Titles** — turn a line into a section or subsection, and back, with one button
+- **Lists and links** — eight kinds of list, and links with your own text and color
+- **Text style** — bold, italic, underline, fonts, sizes, text color and highlight
 - **Symbol picker** — Greek letters, operators, relations, arrows and sets
 - **Formula editor and viewer** — offline KaTeX preview, also when you hover over a formula
 - **Images** — copied into `figures/` and wrapped in a `figure` environment
@@ -52,14 +54,15 @@ No internet required. No subscription. Just write and compile.
 
 - **One-click compile** — press `Ctrl+Enter` or click Compile, with a live log; BibTeX and Biber run when needed
 - **Several documents in one project** — Compile builds the one you are working on, also from one of its chapters
-- **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings
+- **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings, with links to get one when there is none
 - **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, a Download button, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
 - **Two-click SyncTeX** — select code and press **To PDF** to jump and highlight; click the PDF once and press **To code** (or double-click) to jump back
 
 **And also**
 
 - **ZIP import / export** — Overleaf-compatible
-- **Resizable panes** and a dark theme inspired by the AKTeX logo
+- **Resizable panes**
+- **Style** — AKTeX (dark, inspired by the logo), Midnight or the light Daylight, and window buttons like Mac or like Windows, chosen in Settings
 - **About AKTeX** — version, details for a bug report, and all licenses, at the bottom of Settings
 
 ---
@@ -198,11 +201,11 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] Reliable `npm run dev` launch (clears `ELECTRON_RUN_AS_NODE`)
 - [x] Installer force-closes running copies and recovers locked uninstaller files
 - [x] Homepage, new projects, folders in the project tree
-- [x] Settings: compiler choice and About AKTeX
+- [x] Settings: compiler choice, style and About AKTeX
 - [x] Table, plot and code box generators, symbol picker, styles and colors
 - [x] LaTeX packages added automatically
 - [x] Several documents per project, other file formats, editing inserted blocks
-- [ ] Reference insertion, more settings (font size, theme)
+- [ ] Reference insertion, more settings (font size)
 - [ ] Code signing for Windows distribution
 
 ---

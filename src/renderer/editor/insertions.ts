@@ -87,10 +87,26 @@ export function changedLine(original: string, rebuilt: string): string | null {
 
 function kindOf(name: string, latex: string): InsertionKind | null {
   if (name === 'lstlisting') return 'code';
-  if (name === 'table' || name === 'tabular') return 'table';
+  if (['table', 'tabular', 'tabularx'].includes(name)) return 'table';
   if (name !== 'figure') return null;
   if (latex.includes('\\begin{axis}')) return 'plot';
   return latex.includes('\\includegraphics') ? 'image' : null;
+}
+
+/** What the generator puts around a table without a caption: a line of its own, and its row height in braces. */
+export const TABLE_LINE = { before: '\\par\\medskip\\noindent', after: '\\par\\medskip' };
+
+/**
+ * How far that goes back from the `\begin` at `begin`, and what then has to follow the table.
+ * A brace after a command, such as \resizebox, belongs to that command.
+ */
+function aroundTable(text: string, begin: number): { before: number; after: string } {
+  const [before, brace = '', line = ''] = /(?:(?<=(?:^|\n)[ \t]*)(?<!\\[a-z]*box(?![a-z]).*\n[ \t]*)(\{)\\renewcommand\{\\arraystretch\}\{[\d.]+\}%\n\s*)?(\\par\\medskip\\noindent(?=\\begin\{tabularx))?\\begin\{tabularx?\}$/
+    .exec(text.slice(Math.max(0, begin - 200), text.indexOf('}', begin) + 1)) ?? [''];
+  return {
+    before: Math.max(0, before.lastIndexOf('\\begin{')),
+    after: (line && TABLE_LINE.after) + (brace && '}'),
+  };
 }
 
 /**
@@ -98,11 +114,12 @@ function kindOf(name: string, latex: string): InsertionKind | null {
  * the cursor is after inserting one. Its content may still be too special for the tool.
  */
 export function findInsertion(text: string, offset: number): Insertion | null {
-  const blocks = /\\begin\{(lstlisting|[vV]erbatim|comment|figure|table|tabular)\}|\\includegraphics\s*(?:\[[^\]]*\])?\{[^}]*\}/g;
+  const blocks = /\\begin\{(lstlisting|[vV]erbatim|comment|figure|table|tabularx?)\}|\\includegraphics\s*(?:\[[^\]]*\])?\{[^}]*\}/g;
   let previous: Insertion | null = null;
   for (let match = blocks.exec(text); match; match = blocks.exec(text)) {
-    const from = match.index;
-    if (from > offset) break;
+    let from = match.index;
+    const around = aroundTable(text, from);
+    if (from - around.before > offset) break;
     const lineStart = text.lastIndexOf('\n', from - 1) + 1;
     if (/(?<!\\)(?:\\\\)*%/.test(text.slice(lineStart, from))) continue; // in a comment
     const name = match[1];
@@ -112,6 +129,10 @@ export function findInsertion(text: string, offset: number): Insertion | null {
       const end = text.indexOf(close, to);
       if (end < 0) continue;
       to = end + close.length;
+      if (text.startsWith(around.after, to)) {
+        from -= around.before;
+        to += around.after.length;
+      }
     }
     const kind = name ? kindOf(name, text.slice(from, to)) : 'image';
     // Look inside a figure that no tool makes; never inside a code box.

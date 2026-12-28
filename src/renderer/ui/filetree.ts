@@ -13,6 +13,8 @@ export interface FileNode {
 export interface FileTreeHandlers {
   onOpenFile: (filePath: string) => void;
   onContextMenu: (event: MouseEvent, node: FileNode) => void;
+  /** The color the user gave it, or null. */
+  colorOf: (filePath: string) => string | null;
 }
 
 /** Folders the user (or an opened file) has expanded, by normalised path. */
@@ -181,6 +183,10 @@ function addRow(rows: DocumentFragment, node: FileNode, depth: number, visible: 
   row.title = node.path;
   row.style.setProperty('--indent', `${12 + depth * 14}px`);
   if (pathKey(node.path) === revealPath) row.dataset.reveal = '';
+
+  const color = handlers.colorOf(node.path);
+  row.classList.toggle('colored', color !== null);
+  if (color) row.style.setProperty('--tree-color', color);
 
   const label = `<span class="tree-label">${escapeHtml(node.name)}</span>`;
   if (node.isDirectory) {

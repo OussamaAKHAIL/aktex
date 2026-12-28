@@ -1,13 +1,13 @@
 // AKTeX — Electron main process and local project IPC.
 import { isUtf8 } from 'buffer';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import archiver = require('archiver');
 import unzipper from 'unzipper';
-import { canExecute, compile, compilerName, compilerVersion, detectCompiler, LogType, stopCompilation } from './compiler';
-import { getSettings, KnownProject, loadSettings, rememberProject, updateSettings } from './settings';
+import { canExecute, compile, compilerName, compilerVersion, detectCompiler, hasExecutable, LogType, stopCompilation } from './compiler';
+import { getSettings, KnownProject, loadSettings, Look, rememberProject, updateSettings } from './settings';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
 
 interface FileNode {
@@ -67,6 +67,10 @@ let compilerDirectory: string | null = null;
 let compilerReady: Promise<void> = Promise.resolve();
 let compileStopped = false;
 let isSearching = false;
+/** The window's own color in each style, seen at its edges while it grows: `--bg-base` in index.html. */
+const STYLE_BACKGROUNDS: Record<string, string> = { aktex: '#141414', midnight: '#08090c', daylight: '#e3e7ec' };
+/** Where to get a LaTeX compiler. */
+const COMPILER_SITES = { miktex: 'https://miktex.org', texlive: 'https://tug.org/texlive/windows.html' };
 /** Why AKTeX uses another compiler than expected, or null. */
 let compilerWarning: string | null = null;
 
@@ -153,13 +157,16 @@ function createWindow(): void {
   const iconPath = fs.existsSync(path.join(app.getAppPath(), 'assets/icon.png'))
     ? path.join(app.getAppPath(), 'assets/icon.png')
     : path.join(__dirname, '../../assets/icon.png');
+  // It opens maximized. This is its size once the user lets it float.
+  const { workArea } = screen.getPrimaryDisplay();
+  const width = Math.min(1440, Math.round(workArea.width * 0.85));
+  const height = Math.min(920, Math.round(workArea.height * 0.85));
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 960,
-    minHeight: 650,
+    ...workArea, // drawn while it is hidden, at the size it is shown at
+    minWidth: Math.min(960, width),
+    minHeight: Math.min(650, height),
     show: false,
-    backgroundColor: '#141414',
+    backgroundColor: windowColor(),
     titleBarStyle: 'hidden',
     autoHideMenuBar: true,
     webPreferences: {
@@ -171,14 +178,21 @@ function createWindow(): void {
     title: 'AKTeX',
   });
   const showWindow = (): void => {
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+    mainWindow.setBounds({
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y + Math.round((workArea.height - height) / 2),
+      width,
+      height,
+    });
+    if (!argumentValue('--screenshot')) mainWindow.maximize();
+    mainWindow.show();
   };
 
-  // `ready-to-show` is the normal path, but a renderer/preload failure should
-  // never leave the user with an invisible application. These fallbacks make
-  // startup problems visible instead of looking like "npm run dev did nothing".
-  mainWindow.once('ready-to-show', showWindow);
-  mainWindow.webContents.once('did-finish-load', () => setTimeout(showWindow, 150));
+  // Not at `ready-to-show`: the scripts still run then, and until they are done the page
+  // cannot follow the window to its new size. A page that fails must not leave the user
+  // with an invisible application, so the window also comes up without it.
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(showWindow, 60));
   setTimeout(showWindow, 2500);
 
   mainWindow.webContents.on('did-fail-load', (_event, code, description, url) => {
@@ -191,6 +205,12 @@ function createWindow(): void {
   mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error(`[AKTeX] Preload failed (${preloadPath}):`, error);
   });
+
+  const window = mainWindow;
+  const reportMaximized = (): void => window.webContents.send('window:maximized', window.isMaximized());
+  window.on('maximize', reportMaximized);
+  window.on('unmaximize', reportMaximized);
+  window.webContents.on('did-finish-load', reportMaximized);
 
   void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
@@ -320,6 +340,10 @@ function compilerStatus(): CompilerStatus {
   };
 }
 
+function windowColor(): string {
+  return STYLE_BACKGROUNDS[getSettings().style ?? 'aktex'] ?? STYLE_BACKGROUNDS.aktex;
+}
+
 function reportCompilerStatus(): void {
   getWindow()?.webContents.send('compiler:status', compilerStatus());
 }
@@ -370,7 +394,7 @@ async function saved(write: Promise<void>): Promise<void> {
   try {
     await write;
   } catch (error) {
-    sendCompileLog(`Could not save your settings: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    getWindow()?.webContents.send('app:problem', `Could not save your settings: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -397,8 +421,8 @@ async function openProject(directory: string): Promise<ProjectPayload> {
   return payload;
 }
 
-function sendCompileLog(line: string, type: LogType): void {
-  getWindow()?.webContents.send('compile:log', { line, type });
+function sendCompileLog(line: string, type: LogType, run?: number): void {
+  getWindow()?.webContents.send('compile:log', { line, type, run });
 }
 
 function registerIpc(): void {
@@ -415,12 +439,12 @@ function registerIpc(): void {
   ipcMain.on('compile:start', async (_event, data: { mainFile: string }) => {
     compileStopped = false;
     await compilerReady;
-    if (compileStopped) {
-      getWindow()?.webContents.send('compile:done', { pdfPath: null, success: false });
-      return;
+    // One may have been installed or removed since the last search.
+    if (!compilerDirectory || !hasExecutable(compilerDirectory, 'pdflatex')) {
+      compilerReady = findCompiler();
+      await compilerReady;
     }
-    if (!compilerDirectory) {
-      sendCompileLog('No LaTeX compiler was found. Choose it in Settings (the gear button), or install MiKTeX or TeX Live.', 'error');
+    if (!compilerDirectory || compileStopped) {
       getWindow()?.webContents.send('compile:done', { pdfPath: null, success: false });
       return;
     }
@@ -438,7 +462,7 @@ function registerIpc(): void {
   ipcMain.on('compile:stop', () => {
     compileStopped = true;
     stopCompilation();
-    sendCompileLog('Compilation stopped.', 'warning');
+    sendCompileLog('Compilation stopped.', 'info');
   });
 
   ipcMain.handle('project:open', async (_event, directory?: string): Promise<ProjectPayload | null> => {
@@ -639,7 +663,18 @@ function registerIpc(): void {
   ipcMain.handle('about:license', (_event, name: 'aktex' | 'packages'): Promise<string> =>
     fs.promises.readFile(path.join(__dirname, '../renderer', name === 'aktex' ? 'LICENSE.txt' : 'licenses.txt'), 'utf8'));
   ipcMain.handle('about:report', (): Promise<void> => shell.openExternal(ISSUES_URL));
-  ipcMain.on('compiler:install-help', () => { void shell.openExternal('https://miktex.org'); });
+  // Asked before the page is drawn, so the answer cannot come later.
+  ipcMain.on('look:get', (event) => {
+    const { style, windowButtons } = getSettings();
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const isMaximized = window !== null && (window.isMaximized() || (!window.isVisible() && !argumentValue('--screenshot'))); // hidden: about to be
+    event.returnValue = { style, windowButtons, isMaximized };
+  });
+  ipcMain.handle('look:set', async (_event, change: Partial<Look>): Promise<void> => {
+    await saved(updateSettings((current) => ({ style: change.style ?? current.style, windowButtons: change.windowButtons ?? current.windowButtons })));
+    getWindow()?.setBackgroundColor(windowColor());
+  });
+  ipcMain.on('compiler:site', (_event, name: keyof typeof COMPILER_SITES) => { void shell.openExternal(COMPILER_SITES[name]); });
   ipcMain.on('window:close', () => mainWindow?.close());
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
   ipcMain.on('window:maximize', () => {
@@ -748,11 +783,11 @@ async function runSmokeTest(): Promise<void> {
 
   const settingsFile = path.join(testDir, 'settings.json');
   await loadSettings(settingsFile);
-  await updateSettings(() => ({ compilerDir: compiler }));
+  await updateSettings(() => ({ compilerDir: compiler, style: 'daylight' }));
   for (const project of ['C:\\One', 'C:\\Two', 'c:\\one']) await rememberProject(project);
   await loadSettings(settingsFile);
   const kept = getSettings();
-  if (kept.compilerDir !== compiler || kept.projects.map((project) => project.path).join() !== 'c:\\one,C:\\Two'
+  if (kept.compilerDir !== compiler || kept.style !== 'daylight' || kept.projects.map((project) => project.path).join() !== 'c:\\one,C:\\Two'
     || kept.projects.some((project) => Date.now() - project.opened > 60_000)) {
     throw new Error('Settings were not kept: ' + JSON.stringify(getSettings()));
   }
@@ -806,8 +841,7 @@ async function runSmokeTest(): Promise<void> {
       document.getElementById('btn-code').click();
       document.getElementById('code-text').value = 'été = 1';
       document.querySelector('[data-insert]').click();
-      document.getElementById('btn-style').click();
-      document.querySelector('#style-panel .snippet-btn').click();
+      document.getElementById('btn-bold').click();
       return window.__aktexEditorView.state.doc.toString();
     })()
   `);
@@ -844,7 +878,7 @@ async function runSmokeTest(): Promise<void> {
     || !['electron 3', 'katex 0', 'pdfjs-dist 4', 'LICENSES.chromium.html'].every((part) => about.packages.includes(part))) {
     throw new Error('The About section is incomplete: ' + JSON.stringify({ ...about, packages: about.packages.slice(0, 200) }));
   }
-  if (!inserted.includes('\\textbf{R\\&D\\_1 $<$ 50\\% $x_1$} &') || !inserted.includes('$\\alpha$')) {
+  if (!inserted.includes('\\begin{tabularx}{\\linewidth}{') || !inserted.includes('\\textbf{R\\&D\\_1 $<$ 50\\% $x_1$} &') || !inserted.includes('$\\alpha$')) {
     throw new Error('The table generator or symbol picker inserted the wrong LaTeX: ' + inserted);
   }
   if (!inserted.includes('{2*x*sin(x)};') || !inserted.includes("{é}{{\\'{e}}}1") || !inserted.includes('\\textbf{}')) {
@@ -895,12 +929,13 @@ app.whenReady().then(async () => {
   createWindow();
   await compilerReady;
   if (!compilerDirectory && !argumentValue('--screenshot')) {
-    const response = await dialog.showMessageBox({ type: 'info', title: 'LaTeX compiler not found', message: 'AKTeX could not find pdflatex.', detail: 'If LaTeX is installed, choose pdflatex.exe yourself. If not, install MiKTeX or TeX Live. You can do both later in Settings, and still edit projects now.', buttons: ['Choose pdflatex.exe…', 'Get MiKTeX', 'Continue'], defaultId: 2, cancelId: 2 });
+    const response = await dialog.showMessageBox({ type: 'info', title: 'LaTeX compiler not found', message: 'AKTeX could not find pdflatex.', detail: 'If LaTeX is installed, choose pdflatex.exe yourself. If not, install MiKTeX or TeX Live. You can do both later in Settings, and still edit projects now.', buttons: ['Choose pdflatex.exe…', 'Get MiKTeX', 'Get TeX Live', 'Continue'], defaultId: 3, cancelId: 3 });
     if (response.response === 0) {
       const problem = await chooseCompiler();
       if (problem) dialog.showErrorBox('LaTeX compiler not found', problem);
     }
-    if (response.response === 1) void shell.openExternal('https://miktex.org');
+    if (response.response === 1) void shell.openExternal(COMPILER_SITES.miktex);
+    if (response.response === 2) void shell.openExternal(COMPILER_SITES.texlive);
   }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

@@ -1,8 +1,10 @@
-// AKTeX — settings dialog: the LaTeX compiler, and About AKTeX.
+// AKTeX — settings dialog: the LaTeX compiler, the style, and About AKTeX.
 import { createAbout } from './about';
 import { icon } from './icons';
+import { createStyleChooser } from './theme';
 
-export function openSettings(): void {
+/** With `getCompiler`, it points at the buttons that lead to a LaTeX compiler. */
+export function openSettings({ getCompiler = false } = {}): void {
   if (document.getElementById('settings-overlay')) return;
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
@@ -21,11 +23,12 @@ export function openSettings(): void {
         <div class="settings-actions">
           <button class="btn primary" type="button" data-choose>Choose pdflatex.exe…</button>
           <button class="btn secondary" type="button" data-detect>Find automatically</button>
-          <button class="btn tertiary" type="button" data-help>Get MiKTeX</button>
+          <button class="btn tertiary" type="button" data-get="miktex">Get MiKTeX</button>
+          <button class="btn tertiary" type="button" data-get="texlive">Get TeX Live</button>
         </div>
       </div>
     </div>`;
-  overlay.querySelector('.dialog-body')?.append(createAbout());
+  overlay.querySelector('.dialog-body')?.append(createStyleChooser(), createAbout());
   document.getElementById('overlay-root')?.appendChild(overlay);
 
   const show = (selector: string, text: string): void => {
@@ -39,8 +42,9 @@ export function openSettings(): void {
   const showCompiler = async (): Promise<void> => {
     const { directory, chosen, warning } = await window.aktext.getCompilerStatus();
     show('[data-directory]', directory ?? 'Not found');
-    let source = directory ? 'Found automatically.' : 'If LaTeX is installed, choose its pdflatex.exe. If not, get MiKTeX first.';
+    let source = directory ? 'Found automatically.' : 'If LaTeX is installed, choose its pdflatex.exe. If not, get MiKTeX or TeX Live first.';
     if (chosen && chosen === directory) source = 'Chosen by you.';
+    overlay.querySelectorAll('[data-get]').forEach((element) => element.classList.toggle('highlighted', getCompiler && !directory));
     show('[data-source]', warning ? `${warning} ${directory ? '' : source}`.trim() : source);
   };
 
@@ -70,10 +74,14 @@ export function openSettings(): void {
 
   button('[data-choose]', () => { void change(() => window.aktext.chooseCompiler()); });
   button('[data-detect]', () => { void change(() => window.aktext.detectCompiler()); });
-  button('[data-help]', () => window.aktext.openCompilerHelp());
+  button('[data-get="miktex"]', () => window.aktext.openCompilerSite('miktex'));
+  button('[data-get="texlive"]', () => window.aktext.openCompilerSite('texlive'));
   button('.dialog-close', close);
   overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) close(); });
   document.addEventListener('keydown', onKeyDown, true);
   overlay.querySelector<HTMLButtonElement>('[data-choose]')?.focus();
-  void change(async () => null);
+  void change(async () => null).then(() => {
+    // The buttons are off while it looks for the compiler, and lose the focus.
+    if (getCompiler) overlay.querySelector<HTMLButtonElement>('.highlighted')?.focus();
+  });
 }

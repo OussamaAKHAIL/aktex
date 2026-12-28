@@ -19,7 +19,7 @@ function executableNames(name: string): string[] {
   return process.platform === 'win32' ? [`${name}.exe`, name] : [name];
 }
 
-function hasExecutable(directory: string, name: string): boolean {
+export function hasExecutable(directory: string, name: string): boolean {
   return executableNames(name).some((executable) => fs.existsSync(path.join(directory, executable)));
 }
 
@@ -144,14 +144,21 @@ export async function detectCompiler(): Promise<{ directory: string | null; pass
 export interface CompileOptions {
   mainFile: string;
   compilerBinDir: string;
-  onLog: (line: string, type: LogType) => void;
+  /** `run` is the number of the pdflatex run, from 1. Lines of other programs have none. */
+  onLog: (line: string, type: LogType, run?: number) => void;
   onDone: (pdfPath: string | null, success: boolean) => void;
   onCompilerSwitched?: (newDir: string) => void;
 }
 
+/** What a line of the compiler means. The user sees how many there are, so nothing harmless may count. */
 function classify(line: string): LogType {
   if (/^!|^Error|^Emergency stop|^! LaTeX Error/i.test(line)) return 'error';
-  if (/warning/i.test(line)) return 'warning';
+  // BibTeX: also when a document next to a .bib file has no bibliography, which is fine.
+  if (/^I found no /.test(line)) return 'info';
+  // These only sum up the lines before them.
+  if (/^\(There w(?:as|ere) \d+ |^INFO - |There were (?:undefined|multiply-defined) /.test(line)) return 'info';
+  if (/^I couldn't open |.---(?:line \d+ of|while reading) file /.test(line)) return 'error';
+  if (/^WARN - |\bwarning(?: \([^)]*\))?(?::|--)/i.test(line)) return 'warning'; // not a file with that name
   return 'info';
 }
 
@@ -179,22 +186,36 @@ function runProcess(
     };
     child = spawn(command, args, { cwd, env, windowsHide: true });
     activeProcess = child;
-    const relay = (chunk: Buffer, forcedType?: LogType): void => {
-      chunk.toString().split(/\r?\n/).filter(Boolean).forEach((line) => {
-        onLog(line, forcedType ?? classify(line));
+    const relay = (lines: string[], isStderr: boolean): void => {
+      lines.filter(Boolean).forEach((line) => {
+        // Fonts made on first use write here too, in many lines, when all is well.
+        const isMessage = isStderr && /^(?:pdflatex|bibtex|biber)(?:\.exe)?: /i.test(line);
+        const type = classify(line);
+        onLog(line, isMessage && type === 'info' ? 'warning' : type);
         if (/So far, you have not checked for MiKTeX updates/i.test(line)) {
-          onLog('Fix: Open "MiKTeX Console" from your Start menu -> go to Updates -> click "Check for updates".', 'error');
+          onLog('Fix: Open "MiKTeX Console" from your Start menu -> go to Updates -> click "Check for updates".', 'warning');
           onLog('Alternatively, run "mpm --find-updates" in PowerShell.', 'info');
         }
       });
     };
-    child.stdout?.on('data', (chunk: Buffer) => relay(chunk));
-    child.stderr?.on('data', (chunk: Buffer) => relay(chunk, 'error'));
+    // The output comes in pieces that can end in the middle of a line.
+    const unfinished = [child.stdout, child.stderr].map((stream, index) => {
+      let rest = '';
+      stream?.setEncoding('utf8').on('data', (piece: string) => {
+        const lines = (rest + piece).split(/\r?\n/);
+        rest = lines.pop() ?? '';
+        relay(lines, index === 1);
+      });
+      return (): void => relay([rest], index === 1);
+    });
     child.on('error', (error: Error) => {
       onLog(`Could not start compiler: ${error.message}`, 'error');
       finish(1);
     });
-    child.on('close', (code: number | null) => finish(code ?? 1));
+    child.on('close', (code: number | null) => {
+      unfinished.forEach((flush) => flush());
+      finish(code ?? 1);
+    });
   });
 }
 
@@ -220,7 +241,7 @@ export async function compile(options: CompileOptions): Promise<void> {
 
   const buildArgs = (dir: string): string[] => {
     const isMiktex = /miktex/i.test(dir);
-    const extraArgs = isMiktex ? ['--miktex-disable-installer', '--c-style-errors'] : [];
+    const extraArgs = isMiktex ? ['--miktex-disable-installer'] : [];
     return ['-synctex=1', '-interaction=nonstopmode', ...extraArgs, `-output-directory=${projectDir}`, options.mainFile];
   };
 
@@ -230,7 +251,13 @@ export async function compile(options: CompileOptions): Promise<void> {
 
   const latexArgs = buildArgs(activeCompilerDir);
   options.onLog(`Running pdflatex -synctex=1 -interaction=nonstopmode ${path.basename(options.mainFile)} …`, 'info');
-  const exitCode = await runProcess(pdflatex, latexArgs, projectDir, options.onLog, activeCompilerDir);
+  let run = 0;
+  const runLatex = (): Promise<number> => {
+    run += 1;
+    const current = run;
+    return runProcess(pdflatex, latexArgs, projectDir, (line, type) => options.onLog(line, type, current), activeCompilerDir);
+  };
+  const exitCode = await runLatex();
 
   if (stopped) {
     options.onDone(null, false);
@@ -245,7 +272,6 @@ export async function compile(options: CompileOptions): Promise<void> {
 
   if (!pdfProduced && exitCode !== 0) {
     // Genuine failure: no PDF and non-zero exit code.
-    options.onLog('✗ Compilation failed. See errors above.', 'error');
     options.onDone(null, false);
     return;
   }
@@ -269,7 +295,7 @@ export async function compile(options: CompileOptions): Promise<void> {
       options.onLog(`Running ${path.basename(bibliographyTool, path.extname(bibliographyTool))} ${baseName} …`, 'info');
       await runProcess(bibliographyTool, [baseName], projectDir, options.onLog, activeCompilerDir);
       for (let pass = 0; pass < 2 && !stopped; pass += 1) {
-        await runProcess(pdflatex, latexArgs, projectDir, options.onLog, activeCompilerDir);
+        await runLatex();
       }
     }
   }
@@ -280,7 +306,6 @@ export async function compile(options: CompileOptions): Promise<void> {
     options.onLog(`✓ Done — ${pdfPath}`, 'info');
     options.onDone(pdfPath, true);
   } else {
-    options.onLog('✗ Compilation failed. See errors above.', 'error');
     options.onDone(null, false);
   }
 }

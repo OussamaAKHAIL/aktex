@@ -3,6 +3,48 @@
 ## [Unreleased]
 
 ### Added
+- **Title button** — makes the line at the cursor, or the selected words, a chapter,
+  section, subsection or smaller title, with or without a number, and back to normal text.
+- **Font** — a font and a size for the selected text.
+- **Lists** — bullets, dashes, checkboxes, numbers, letters, Roman numbers, or words with
+  their meaning. Selected lines become the items.
+- **Links** — the address itself, or words to click on, in a color you choose. The pencil
+  opens a link again.
+- **Colors in the project tree** — right-click a file or folder to give it one.
+- **Style** — in Settings, choose the colors of the whole app: AKTeX, Midnight or the light
+  Daylight. Your choice stays after you close the app.
+- **Window buttons** — also in Settings: circles as on a Mac, or the line, square and X of
+  Windows.
+- **Get TeX Live** — next to Get MiKTeX in Settings and in the message at the start.
+- **Table size** — a table goes from edge to edge of the text, fills a part of the page,
+  or is as wide as its text. Drag the line between two columns to change their widths,
+  and choose the row height.
+
+### Changed
+- **Tool strip** — bold, italic, underline, font, text color and highlight have their own
+  buttons, and the text tools come first. Every tool stays in sight in a narrow window.
+- **Styles** — click bold again, or the same color, to take it away. Another color, font
+  or size replaces the old one.
+- Tools that are not built yet are no longer shown.
+- **New tables** go from edge to edge and have higher rows. Tables made before stay as they are.
+- **Import and Export** are in a ⋯ menu at the top.
+- Settings has a gear icon.
+- **The terminal starts closed** — it opens by itself only when no PDF could be made. For
+  other problems, the bar at the bottom says how many errors and warnings there are.
+- **The window opens maximized**, and floats after a click on the square. Its buttons are
+  there from the start, also while the logo is shown.
+  While it compiles, the top of the window says “Compiling…”.
+- **No LaTeX compiler** — the error has a “Click here” that opens Settings and shows where
+  to get one. Once it is installed, Compile finds it without a restart.
+
+### Fixed
+- The symbols button shows an Ω instead of something like a bell.
+- Errors from MiKTeX, BibTeX and Biber are now counted as problems, like those from TeX Live.
+- MiKTeX's update reminder and TeX Live's font messages are no longer shown as errors.
+
+## [0.2.1] - 2026-12-27
+
+### Added
 - **Edit what you inserted** — put the cursor in a table, plot, code box, image or
   formula and click the pencil: it opens again in its own window, filled in. One
   `Ctrl`+`Z` brings the old version back. A block that was changed by hand in a way the

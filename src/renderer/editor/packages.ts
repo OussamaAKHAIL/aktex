@@ -6,9 +6,11 @@ const SYMBOL_FONTS = ['newtxmath', 'newpxmath', 'mathdesign', 'stix', 'stix2', '
 
 /** What the tools insert → packages that provide it. The first one is added when none is loaded. */
 const PROVIDERS: Array<[RegExp, string[]]> = [
+  [/\\begin\{tabularx\}/, ['tabularx', 'xltabular', 'ltablex']],
   [/\\begin\{axis\}/, ['pgfplots', 'pgfplotstable']],
   [/\\begin\{lstlisting\}/, ['listings', 'listingsutf8']],
   [/\\(?:textcolor|colorbox|color)(?![a-zA-Z])/, ['xcolor', 'pgfplots', 'tikz']],
+  [/\\(?:href|url|nolinkurl)(?![a-zA-Z])/, ['hyperref', 'beamer', 'acmart', 'bookmark']],
   [/\\includegraphics(?![a-zA-Z])/, ['graphicx', 'pgfplots', 'tikz']],
   [/\\begin\{figure\}\[H\]/, ['float', 'floatrow']],
   [/\\(?:mathbb|mathfrak)(?![a-zA-Z])/, ['amssymb', 'amsfonts', ...SYMBOL_FONTS]],
@@ -17,12 +19,19 @@ const PROVIDERS: Array<[RegExp, string[]]> = [
   [/\\(?:text|dfrac|tfrac|cfrac|binom|operatorname|boldsymbol|pmb|iint|iiint|implies|impliedby|overset|underset|substack|xrightarrow|xleftarrow|intertext|tag|eqref)(?![a-zA-Z])/, ['amsmath', 'mathtools']],
 ];
 
-/** The text with comments and sample code blanked out. Offsets stay the same. */
+/** Packages that need more than one plain line. Links have a color of their own instead of a box. */
+const LOADS: Record<string, string[]> = {
+  pgfplots: ['\\usepackage{pgfplots}', '\\pgfplotsset{compat=newest}'],
+  // As an option, it clashes with a class that loads hyperref itself.
+  hyperref: ['\\usepackage{hyperref}', '\\hypersetup{hidelinks}'],
+};
+
+/** The text with comments and sample code blanked out. Offsets stay the same. A % in an address is not a comment. */
 export function withoutSamples(text: string): string {
   const blank = (match: string): string => match.replace(/[^\r\n]/g, ' ');
   return text
     .replace(/\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?)([^a-zA-Z\s*])[^\n]*?\1/g, blank)
-    .replace(/(?<!\\)((?:\\\\)*)(%.*)$/gm, (_match, before: string, comment: string) => before + blank(comment))
+    .replace(/(?<!\\)((?:\\\\)*)(?<!\\(?:url|nolinkurl|href)\s*\{[^{}\n]*)(%.*)$/gm, (_match, before: string, comment: string) => before + blank(comment))
     .replace(/\\begin\{(lstlisting|[vV]erbatim|minted|filecontents|comment)(\*?)\}[^]*?\\end\{\1\2\}/g, blank);
 }
 
@@ -88,9 +97,12 @@ export function packageLines(source: string, names: string[], preamble: string):
   if (color && !/[{,]\s*xcolor\s*[,}]/.test(preamble) && names.some((name) => ['xcolor', 'pgfplots'].includes(name))) {
     offset = color.index + color[0].length;
   }
+  // cleveref only works when it comes after hyperref.
+  const cleveref = /^.*\\usepackage\s*(?:\[[^\]]*\])?\s*\{(?:[^}]*,)?\s*cleveref\s*(?:,[^}]*)?\}/m.exec(withoutSamples(source.slice(0, offset)));
+  if (cleveref && names.includes('hyperref')) offset = cleveref.index;
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   const lines = names.flatMap((name) =>
-    (name === 'pgfplots' ? ['\\usepackage{pgfplots}', '\\pgfplotsset{compat=newest}'] : [`\\usepackage{${name}}`]));
+    LOADS[name] ?? [`\\usepackage{${name}}`]);
   const startsLine = offset === 0 || source[offset - 1] === '\n';
   return { offset, text: `${startsLine ? '' : newline}${lines.join(newline)}${newline}` };
 }
