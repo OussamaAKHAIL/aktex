@@ -6,9 +6,11 @@ import * as os from 'os';
 import * as path from 'path';
 import archiver = require('archiver');
 import unzipper from 'unzipper';
-import { canExecute, compile, compilerName, compilerVersion, detectCompiler, hasExecutable, LogType, stopCompilation } from './compiler';
+import { canExecute, compile, compilerName, compilerVersion, detectCompiler, hasExecutable, isCompiling, LogType, stopCompilation } from './compiler';
 import { getSettings, KnownProject, loadSettings, Look, rememberProject, updateSettings } from './settings';
+import { downloadPackages, findMissingPackages, findPackages, isMiktex, openMiktexUpdates, stopDownload } from './miktex';
 import { editFromPdf, viewInPdf, viewRangeInPdf } from './synctex';
+import { TEMPLATES } from './templates';
 
 interface FileNode {
   name: string;
@@ -42,17 +44,8 @@ interface CompilerStatus {
   /** The folder chosen in Settings, even when it could not be used. */
   chosen: string | null;
   warning: string | null;
+  isMiktex: boolean;
 }
-
-/** Has a heading because LaTeX makes no PDF from an empty document. */
-const NEW_DOCUMENT = `\\documentclass{article}
-
-\\begin{document}
-
-\\section{Introduction}
-
-\\end{document}
-`;
 
 /** Larger files would freeze the editor. */
 const LARGEST_TEXT = 20 * 1024 * 1024;
@@ -337,6 +330,7 @@ function compilerStatus(): CompilerStatus {
     directory: compilerDirectory,
     chosen: getSettings().compilerDir,
     warning: compilerWarning,
+    isMiktex: compilerDirectory !== null && isMiktex(compilerDirectory),
   };
 }
 
@@ -436,7 +430,7 @@ function registerIpc(): void {
     compilerReady = findCompiler();
     await compilerReady;
   });
-  ipcMain.on('compile:start', async (_event, data: { mainFile: string }) => {
+  ipcMain.on('compile:start', async (_event, data: { mainFile: string; canDownload?: boolean }) => {
     compileStopped = false;
     await compilerReady;
     // One may have been installed or removed since the last search.
@@ -451,6 +445,7 @@ function registerIpc(): void {
     void compile({
       mainFile: data.mainFile,
       compilerBinDir: compilerDirectory,
+      canDownload: data.canDownload,
       onLog: sendCompileLog,
       onCompilerSwitched: (newDir) => {
         compilerDirectory = newDir;
@@ -465,20 +460,35 @@ function registerIpc(): void {
     sendCompileLog('Compilation stopped.', 'info');
   });
 
+  ipcMain.handle('packages:missing', async () => {
+    await compilerReady;
+    return compilerDirectory && findMissingPackages(compilerDirectory);
+  });
+  ipcMain.handle('packages:find', (_event, files: string[]) => compilerDirectory && findPackages(compilerDirectory, files));
+  ipcMain.handle('packages:download', async (_event, names: string[]): Promise<string | null> => {
+    if (!compilerDirectory) return 'AKTeX does not find MiKTeX any more. Look in Settings.';
+    if (isCompiling()) return 'A compile is still running. Wait until it ends, then try again.';
+    return downloadPackages(compilerDirectory, names, (name, done) => getWindow()?.webContents.send('packages:progress', { name, done }));
+  });
+  ipcMain.on('packages:stop', stopDownload);
+  ipcMain.on('packages:update', () => {
+    if (compilerDirectory) openMiktexUpdates(compilerDirectory, (message) => getWindow()?.webContents.send('app:problem', message));
+  });
+
   ipcMain.handle('project:open', async (_event, directory?: string): Promise<ProjectPayload | null> => {
     if (directory) return openProject(directory);
     const result = await dialog.showOpenDialog({ title: 'Open LaTeX project', properties: ['openDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
     return openProject(result.filePaths[0]);
   });
-  ipcMain.handle('project:create', async (_event, name: string): Promise<CreateResult | null> => {
-    const problem = nameProblem(name);
+  ipcMain.handle('project:create', async (_event, { name, template }: { name: string; template: string }): Promise<CreateResult | null> => {
+    const problem = nameProblem(name) ?? (template in TEMPLATES ? null : `There is no template “${template}”.`);
     if (problem) return { error: problem };
     const result = await dialog.showOpenDialog({ title: `Choose where to create “${name}”`, properties: ['openDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
     return createEntry(result.filePaths[0], name, async (target) => {
       await fs.promises.mkdir(target);
-      await fs.promises.writeFile(path.join(target, 'main.tex'), NEW_DOCUMENT, 'utf8');
+      await fs.promises.writeFile(path.join(target, 'main.tex'), TEMPLATES[template], 'utf8');
     });
   });
   ipcMain.handle('projects:list', (): KnownProject[] => getSettings().projects);
@@ -701,10 +711,16 @@ async function runSmokeTest(): Promise<void> {
     '\\section{Introduction}',
     'Testing AKTeX compilation and SyncTeX integration.',
     'See citation \\cite{lamport94}.',
+    '',
+    '\\input{chapé-Ω/two}',
     '\\bibliographystyle{plain}',
     '\\bibliography{references}',
     '\\end{document}',
   ].join('\n'), 'utf8');
+
+  const accentFile = path.join(testDir, 'chapé-Ω', 'two.tex');
+  await fs.promises.mkdir(path.dirname(accentFile));
+  await fs.promises.writeFile(accentFile, 'A file in a folder with an accent.\n', 'utf8');
 
   await fs.promises.writeFile(bibFile, [
     '@book{lamport94,',
@@ -743,6 +759,22 @@ async function runSmokeTest(): Promise<void> {
     console.error('[SMOKE TEST] Compilation failed. Logs:\n' + logs.slice(-20).join('\n'));
     throw new Error('Compilation did not produce a PDF.');
   }
+
+  for (const [name, text] of Object.entries(TEMPLATES)) {
+    const folder = path.join(testDir, name);
+    await fs.promises.mkdir(folder);
+    await fs.promises.writeFile(path.join(folder, 'main.tex'), text, 'utf8');
+    const problems: string[] = [];
+    let isMade = false;
+    await compile({ mainFile: path.join(folder, 'main.tex'), compilerBinDir: compiler, onLog: (line, type) => { if (type === 'error') problems.push(line); }, onDone: (_pdf, success) => { isMade = success; } });
+    if (!isMade || problems.length > 0) throw new Error(`The template “${name}” does not compile: ${problems.join('\n')}`);
+  }
+  // The Problems list needs the file and the line of an error, and only one error for one mistake.
+  const brokenFile = path.join(testDir, 'broken.tex');
+  await fs.promises.writeFile(brokenFile, '\\documentclass{article}\n\\begin{document}\nA \\badcommand\n\\end{document}\n', 'utf8');
+  const errors: string[] = [];
+  await compile({ mainFile: brokenFile, compilerBinDir: compiler, onLog: (line, type) => { if (type === 'error') errors.push(line); }, onDone: () => {} });
+  if (errors.length !== 1 || !errors[0].endsWith('broken.tex:3: Undefined control sequence.')) throw new Error('An error does not say where it is: ' + errors.join('\n'));
   console.log('[SMOKE TEST] Compilation successful. PDF generated at:', compileResult.pdfPath);
 
   const viewResult = await viewInPdf(compiler, texFile, 7, 1, compileResult.pdfPath);
@@ -756,6 +788,9 @@ async function runSmokeTest(): Promise<void> {
     throw new Error('SyncTeX editFromPdf failed.');
   }
   console.log('[SMOKE TEST] SyncTeX editFromPdf succeeded:', JSON.stringify(editResult));
+  const place = await viewInPdf(compiler, accentFile, 1, 1, compileResult.pdfPath);
+  const back = place && await editFromPdf(compiler, compileResult.pdfPath, place.page, place.x + 5, place.y - 2);
+  if (back?.file !== accentFile) throw new Error('SyncTeX does not find a file in a folder with an accent: ' + JSON.stringify([place, back]));
 
   const zipPath = path.join(app.getPath('temp'), `aktex-smoke-export-${Date.now()}.zip`);
   await new Promise<void>((resolve, reject) => {
@@ -836,8 +871,15 @@ async function runSmokeTest(): Promise<void> {
       document.getElementById('btn-symbols').click();
       document.querySelector('#symbol-picker .snippet-btn').click();
       document.getElementById('btn-plot').click();
+      if (!document.querySelector('#plot-preview .plot-axes')) throw new Error('The plot has no preview.');
+      document.querySelector('.plot-curve').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      document.querySelector('#plot-box [aria-label="Color: teal"]').click();
       document.getElementById('plot-text').value = '2x sin(x)';
       document.querySelector('[data-insert]').click();
+      document.getElementById('btn-plot').click();
+      document.querySelector('[name="plot-kind"][value="bars"]').click();
+      if (document.querySelector('.data-grid input')?.value !== 'Fruit') throw new Error('The plot has no table of data.');
+      document.querySelector('[data-cancel]').click();
       document.getElementById('btn-code').click();
       document.getElementById('code-text').value = 'été = 1';
       document.querySelector('[data-insert]').click();
@@ -881,7 +923,7 @@ async function runSmokeTest(): Promise<void> {
   if (!inserted.includes('\\begin{tabularx}{\\linewidth}{') || !inserted.includes('\\textbf{R\\&D\\_1 $<$ 50\\% $x_1$} &') || !inserted.includes('$\\alpha$')) {
     throw new Error('The table generator or symbol picker inserted the wrong LaTeX: ' + inserted);
   }
-  if (!inserted.includes('{2*x*sin(x)};') || !inserted.includes("{é}{{\\'{e}}}1") || !inserted.includes('\\textbf{}')) {
+  if (!inserted.includes('[no marks, teal] {2*x*sin(x)};') || !inserted.includes("{é}{{\\'{e}}}1") || !inserted.includes('\\textbf{}')) {
     throw new Error('The plot, code or style tool inserted the wrong LaTeX: ' + inserted);
   }
 

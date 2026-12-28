@@ -90,7 +90,7 @@ function openerAt(text: string, index: number): Opener | null {
  * cannot cross a blank line or leave its `{…}` group, so one stray `$` never
  * turns the rest of the document into a formula.
  */
-function findClose(text: string, start: number, close: string): number | null {
+export function findClose(text: string, start: number, close: string): number | null {
   let depth = 0;
   let index = start;
   while (index < text.length) {
@@ -139,6 +139,10 @@ function* mathRanges(text: string): Generator<MathRange> {
     }
     index = to;
   }
+}
+
+export function findAllMath(text: string): MathRange[] {
+  return [...mathRanges(text)];
 }
 
 /** The formula that contains the character at `offset`, delimiters included. */

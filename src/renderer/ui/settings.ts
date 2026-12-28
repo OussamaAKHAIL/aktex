@@ -1,6 +1,7 @@
 // AKTeX — settings dialog: the LaTeX compiler, the style, and About AKTeX.
 import { createAbout } from './about';
 import { icon } from './icons';
+import { askForPackages } from './package-download';
 import { createStyleChooser } from './theme';
 
 /** With `getCompiler`, it points at the buttons that lead to a LaTeX compiler. */
@@ -19,10 +20,13 @@ export function openSettings({ getCompiler = false } = {}): void {
         <h3 class="settings-label">LaTeX compiler</h3>
         <p class="settings-path" data-directory></p>
         <p class="hint" data-source>Looking for a compiler…</p>
+        <p class="hint" data-packages hidden></p>
         <p class="hint error" role="alert" data-error></p>
         <div class="settings-actions">
           <button class="btn primary" type="button" data-choose>Choose pdflatex.exe…</button>
           <button class="btn secondary" type="button" data-detect>Find automatically</button>
+          <button class="btn secondary" type="button" data-packages-get hidden>Download packages…</button>
+          <button class="btn secondary" type="button" data-update hidden>Update MiKTeX…</button>
           <button class="btn tertiary" type="button" data-get="miktex">Get MiKTeX</button>
           <button class="btn tertiary" type="button" data-get="texlive">Get TeX Live</button>
         </div>
@@ -39,12 +43,32 @@ export function openSettings({ getCompiler = false } = {}): void {
     overlay.querySelector(selector)?.addEventListener('click', action);
   };
 
+  let latest: string | null = null;
+  /** Offers what MiKTeX does not have yet. */
+  const showPackages = async (directory: string | null): Promise<void> => {
+    const get = overlay.querySelector<HTMLButtonElement>('[data-packages-get]');
+    overlay.querySelector('[data-update]')?.toggleAttribute('hidden', directory === null);
+    latest = directory;
+    const missing = directory && await window.aktext.findMissingPackages();
+    if (directory !== latest) return; // another compiler was chosen meanwhile
+    show('[data-packages]', missing ? `It does not have ${missing.packages.length} of the packages that AKTeX uses.` : '');
+    overlay.querySelector('[data-packages]')?.toggleAttribute('hidden', !missing);
+    if (!get) return;
+    get.hidden = !missing;
+    get.onclick = () => {
+      if (!missing) return;
+      close();
+      askForPackages(missing, directory);
+    };
+  };
+
   const showCompiler = async (): Promise<void> => {
-    const { directory, chosen, warning } = await window.aktext.getCompilerStatus();
+    const { directory, chosen, warning, isMiktex } = await window.aktext.getCompilerStatus();
     show('[data-directory]', directory ?? 'Not found');
     let source = directory ? 'Found automatically.' : 'If LaTeX is installed, choose its pdflatex.exe. If not, get MiKTeX or TeX Live first.';
     if (chosen && chosen === directory) source = 'Chosen by you.';
     overlay.querySelectorAll('[data-get]').forEach((element) => element.classList.toggle('highlighted', getCompiler && !directory));
+    void showPackages(isMiktex ? directory : null);
     show('[data-source]', warning ? `${warning} ${directory ? '' : source}`.trim() : source);
   };
 
@@ -74,6 +98,7 @@ export function openSettings({ getCompiler = false } = {}): void {
 
   button('[data-choose]', () => { void change(() => window.aktext.chooseCompiler()); });
   button('[data-detect]', () => { void change(() => window.aktext.detectCompiler()); });
+  button('[data-update]', () => window.aktext.updateMiktex());
   button('[data-get="miktex"]', () => window.aktext.openCompilerSite('miktex'));
   button('[data-get="texlive"]', () => window.aktext.openCompilerSite('texlive'));
   button('.dialog-close', close);

@@ -2,6 +2,7 @@
 // Pure text functions: no DOM, no editor.
 import { isInMath } from './math';
 import { withoutSamples } from './packages';
+import { slideAt } from './slides';
 import { BEFORE_TEXT, TextEdit, braceDepth, closingBrace, isBeforeText, isInSample, lineEnd, lineStart, openEnvironments } from './places';
 
 export interface Heading {
@@ -16,11 +17,14 @@ export interface Heading {
   to: number;
 }
 
+/** On a slide only these are printed. */
+const SLIDE_TITLES = ['frametitle', 'framesubtitle'];
+
 /** Classes without \chapter. Any other class may be a thesis or a book. */
 const WITHOUT_CHAPTERS = /^(?:.*article.*|.*artcl|amsart|amsproc|acmart|proc|letter|beamer|standalone|minimal|IEEEtran|llncs|svproc|revtex.*|aastex.*)$/i;
 
 /** LaTeX that is not the text of a title. */
-const NOT_TITLE = /\\\\|\$\$|\\[[\]]|(?<!\\)&|\\(?:begin|end|item|caption|label|includegraphics|input|include|subfile|usepackage|documentclass|newcommand|renewcommand|def|title|author|date|maketitle|tableofcontents|listof[a-z]+|bibliography|bibliographystyle|printbibliography|addbibresource|appendix|newpage|clearpage|pagebreak|centering|hline|vspace|hspace|par|verb|lstinline|part|chapter|(?:sub){0,2}section|(?:sub)?paragraph)(?![a-zA-Z])/;
+const NOT_TITLE = /\\\\|\$\$|\\[[\]]|(?<!\\)&|\\(?:begin|end|item|caption|label|includegraphics|input|include|subfile|usepackage|documentclass|newcommand|renewcommand|def|title|author|date|maketitle|tableofcontents|listof[a-z]+|bibliography|bibliographystyle|printbibliography|addbibresource|appendix|newpage|clearpage|pagebreak|centering|hline|vspace|hspace|par|verb|lstinline|part|chapter|(?:sub){0,2}section|(?:sub)?paragraph|frame(?:sub)?title)(?![a-zA-Z])/;
 
 /** A title in any other environment, such as a table or a plot, would not compile or look wrong. */
 const CAN_HOLD_TITLES = /^(?:document|abstract|frame|columns?|multicols\*?|minipage|center|flushleft|flushright|landscape|titlepage|appendix|appendices|subappendices|spacing|singlespace|onehalfspace|doublespace|refsection|refsegment|otherlanguage\*?|small|large)$/;
@@ -32,7 +36,7 @@ export function hasChapters(documentClass: string | null): boolean {
 /** The title that holds the whole selection, or null. A \\label after it counts as part of it. */
 export function headingAt(source: string, from: number, to: number): Heading | null {
   const text = withoutSamples(source);
-  const headings = /(?<!\\)\\(part|chapter|(?:sub){0,2}section|(?:sub)?paragraph)(\*?)\s*(\[[^\]]*\])?\s*\{/g;
+  const headings = /(?<!\\)\\(part|chapter|(?:sub){0,2}section|(?:sub)?paragraph|frame(?:sub)?title)(\*?)\s*(\[[^\]]*\])?\s*\{/g;
   for (const match of text.matchAll(headings)) {
     const begin = lineStart(text, match.index);
     const start = text.slice(begin, match.index).trim() === '' ? begin : match.index;
@@ -63,6 +67,9 @@ export function changeHeading(source: string, from: number, to: number, command:
     ({ from: start, to: end, text: before + title + after, cursor: start + before.length + title.length });
 
   const old = headingAt(source, from, to);
+  const slide = command && SLIDE_TITLES.includes(command) ? slideAt(source, from) : null;
+  if (slide?.title && command === 'frametitle' && old?.command !== command) return `This slide already has the title “${slide.title}”. Change it there.`;
+  if (slide && command === 'framesubtitle' && (!slide.title || old?.command === 'frametitle')) return 'Give the slide a title first: LaTeX does not print a subtitle alone.';
   if (old) {
     if (command === null) return make(old.from, old.to, '', old.title, '');
     // LaTeX does not allow a short title when there is no number.

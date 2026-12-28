@@ -5,6 +5,7 @@
 // used for the local preview; the CSP explicitly allows `blob:` images.
 
 import { changedLine, inBraces, readFloat } from '../editor/insertions';
+import { namedSigns, typedSigns } from '../editor/signs';
 import { InsertTarget, refuseOriginal } from './insert-dialog';
 import { toast } from './toast';
 
@@ -12,7 +13,11 @@ export interface ImageInsertOptions extends InsertTarget {
   projectPath: string | null;
   /** LaTeX looks for pictures from the folder of the document. */
   documentFolder: string | null;
+  /** A slide is not high, and LaTeX does not move what is too much to the next one. */
+  isSlide: boolean;
 }
+
+const WIDTH = '0.8\\textwidth';
 
 export function mimeFor(name: string): string {
   const extension = name.split('.').pop()?.toLowerCase();
@@ -29,7 +34,7 @@ export function mimeFor(name: string): string {
 
 function normalizeWidth(raw: string): string {
   const value = raw.trim();
-  if (!value) return '0.8\\textwidth';
+  if (!value) return WIDTH;
   if (/^[0-9.]+$/.test(value)) return `${value}\\textwidth`;
   return value;
 }
@@ -123,6 +128,8 @@ export function openImageInserter(options: ImageInsertOptions): void {
   /** The path in the LaTeX being edited, until another image is chosen. */
   let keptPath: string | null = null;
   let previewUrl: string | null = null;
+  let isWidthTyped = options.original !== undefined;
+  widthInput.addEventListener('input', () => { isWidthTyped = true; });
 
   const close = (): void => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -142,7 +149,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
     graphicButton.disabled = !enabled;
   };
 
-  const showPreview = async (filePath: string, name: string): Promise<void> => {
+  const showPreview = async (filePath: string, name: string): Promise<HTMLImageElement> => {
     const data = await window.aktext.readBinaryFile(filePath);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     const bytes = new Uint8Array(data);
@@ -154,13 +161,19 @@ export function openImageInserter(options: ImageInsertOptions): void {
     image.src = previewUrl;
     image.alt = name;
     drop.appendChild(image);
+    return image;
   };
 
   const choose = async (): Promise<void> => {
     try {
       const picked = await window.aktext.pickImage();
       if (!picked) return;
-      await showPreview(picked.path, picked.name);
+      const image = await showPreview(picked.path, picked.name);
+      if (options.isSlide && !isWidthTyped) {
+        await image.decode().catch(() => undefined); // the preview says so itself
+        const share = 0.4 * image.naturalWidth / (image.naturalHeight || 1);
+        widthInput.value = share > 0 && share < 0.8 ? `${share.toFixed(2)}\\textwidth` : WIDTH;
+      }
       sourcePath = picked.path;
       keptPath = null;
 
@@ -184,7 +197,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
     lines.push(`\\begin{figure}[${placement.value}]`);
     if (centerCheck.checked) lines.push('  \\centering');
     lines.push(`  ${include}`);
-    const captionText = caption.value.trim();
+    const captionText = namedSigns(caption.value.trim());
     if (captionText) lines.push(`  \\caption{${captionText}}`);
     const labelText = sanitizeLabel(label.value);
     if (labelText) lines.push(`  \\label{${labelText}}`);
@@ -244,6 +257,7 @@ export function openImageInserter(options: ImageInsertOptions): void {
   figureCheck.addEventListener('change', showWrapped);
 
   document.addEventListener('keydown', onKeyDown, true);
+  drop.focus();
   if (options.original === undefined) {
     void choose();
     return;
@@ -255,8 +269,8 @@ export function openImageInserter(options: ImageInsertOptions): void {
   figureCheck.checked = original.startsWith('\\begin{figure}');
   centerCheck.checked = original.includes('\\centering');
   if (figureCheck.checked) placement.value = float.placement.slice(1, -1);
-  // This dialog keeps the caption exactly as it is typed.
-  caption.value = original.split('\n').map((line) => inBraces(line.trim(), '\\caption')).find((found) => found !== null) ?? '';
+  // This dialog keeps the LaTeX in a caption: only signs such as α get their name.
+  caption.value = typedSigns(original.split('\n').map((line) => inBraces(line.trim(), '\\caption')).find((found) => found !== null) ?? '');
   label.value = float.label;
   widthInput.value = graphic?.[1] ?? '';
   keptPath = graphic?.[2] ?? '';

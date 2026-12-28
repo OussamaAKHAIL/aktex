@@ -2,6 +2,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isMiktex } from './miktex';
 
 export type LogType = 'info' | 'error' | 'warning';
 
@@ -120,7 +121,7 @@ async function findCompilerCandidates(): Promise<string[]> {
 
 /** How to call a compiler when talking to the user. */
 export function compilerName(directory: string): string {
-  if (/miktex/i.test(directory)) return 'MiKTeX';
+  if (isMiktex(directory)) return 'MiKTeX';
   const year = /texlive[\\/](\d{4})/i.exec(directory);
   return year ? `TeX Live ${year[1]}` : directory;
 }
@@ -144,6 +145,8 @@ export async function detectCompiler(): Promise<{ directory: string | null; pass
 export interface CompileOptions {
   mainFile: string;
   compilerBinDir: string;
+  /** MiKTeX may download the packages that are missing: the user clicked for it. */
+  canDownload?: boolean;
   /** `run` is the number of the pdflatex run, from 1. Lines of other programs have none. */
   onLog: (line: string, type: LogType, run?: number) => void;
   onDone: (pdfPath: string | null, success: boolean) => void;
@@ -152,7 +155,10 @@ export interface CompileOptions {
 
 /** What a line of the compiler means. The user sees how many there are, so nothing harmless may count. */
 function classify(line: string): LogType {
-  if (/^!|^Error|^Emergency stop|^! LaTeX Error/i.test(line)) return 'error';
+  if (/==> Fatal error occurred/.test(line)) return 'info'; // the error is above it
+  // Both compilers are asked for “file:line: message”. Without a place, an error starts with a !.
+  // Not the text of the document in a message, such as `[]\OT1/cmr main.c:10: error` or `l.7 see a.c:1: x`.
+  if (/^!|^Error|^Emergency stop|^(?![[{(]|\\(?!\\)|l\.\d)\S.*?\.\w+:\d+: /i.test(line)) return 'error';
   // BibTeX: also when a document next to a .bib file has no bibliography, which is fine.
   if (/^I found no /.test(line)) return 'info';
   // These only sum up the lines before them.
@@ -182,6 +188,8 @@ function runProcess(
     const delimiter = process.platform === 'win32' ? ';' : ':';
     const env = {
       ...process.env,
+      // TeX Live cuts lines in two at 79 letters, also in a file name, and shows less than that around an error.
+      max_print_line: '1000', error_line: '254', half_error_line: '238',
       ...(compilerBinDir ? { PATH: `${compilerBinDir}${delimiter}${process.env.PATH ?? ''}` } : {}),
     };
     child = spawn(command, args, { cwd, env, windowsHide: true });
@@ -219,6 +227,10 @@ function runProcess(
   });
 }
 
+export function isCompiling(): boolean {
+  return activeProcess !== null;
+}
+
 /** Stop the running compile, including the passes that have not started yet. */
 export function stopCompilation(): void {
   stopped = true;
@@ -228,6 +240,15 @@ export function stopCompilation(): void {
 /** When a file was last written, or null when there is none. */
 function writtenAt(file: string): number | null {
   return fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
+}
+
+/** Whether the document asks BibTeX for a bibliography, itself or in a file it includes. */
+function asksBibtex(auxFile: string, seen = new Set<string>()): boolean {
+  if (seen.has(auxFile) || !fs.existsSync(auxFile)) return false;
+  seen.add(auxFile);
+  const aux = fs.readFileSync(auxFile, 'utf8');
+  return aux.includes('\\bibdata{')
+    || [...aux.matchAll(/\\@input\{([^}]*)\}/g)].some(([, name]) => asksBibtex(path.join(path.dirname(auxFile), name), seen));
 }
 
 export async function compile(options: CompileOptions): Promise<void> {
@@ -240,8 +261,7 @@ export async function compile(options: CompileOptions): Promise<void> {
   const pdfPath = path.join(projectDir, `${baseName}.pdf`);
 
   const buildArgs = (dir: string): string[] => {
-    const isMiktex = /miktex/i.test(dir);
-    const extraArgs = isMiktex ? ['--miktex-disable-installer'] : [];
+    const extraArgs = isMiktex(dir) ? [`--miktex-${options.canDownload ? 'enable' : 'disable'}-installer`, '--c-style-errors', '--max-print-line=1000', '--error-line=254', '--half-error-line=238'] : ['-file-line-error'];
     return ['-synctex=1', '-interaction=nonstopmode', ...extraArgs, `-output-directory=${projectDir}`, options.mainFile];
   };
 
@@ -252,11 +272,24 @@ export async function compile(options: CompileOptions): Promise<void> {
   const latexArgs = buildArgs(activeCompilerDir);
   options.onLog(`Running pdflatex -synctex=1 -interaction=nonstopmode ${path.basename(options.mainFile)} …`, 'info');
   let run = 0;
+  let needsAnother = false;
   const runLatex = (): Promise<number> => {
     run += 1;
     const current = run;
-    return runProcess(pdflatex, latexArgs, projectDir, (line, type) => options.onLog(line, type, current), activeCompilerDir);
+    let isStopping = false;
+    needsAnother = false;
+    return runProcess(pdflatex, latexArgs, projectDir, (line, type) => {
+      // References and the table of contents come from the run before.
+      if (/Rerun to get|Please rerun LaTeX|^No file .+\.(?:toc|lof|lot)\.$/i.test(line)) needsAnother = true;
+      // LaTeX says twice that it stops: why, and that it does.
+      options.onLog(line, isStopping && /(?:^! |:\d+: )Emergency stop\.$/.test(line) ? 'info' : type, current);
+      if (type === 'error') isStopping = /File ended while |^! LaTeX Error: File |I can't write on file/.test(line);
+      // The next run reads the list of contents again, perhaps without the mistake.
+      if (type === 'error' && /\.(?:toc|lof|lot):\d+: /.test(line)) needsAnother = true;
+    }, activeCompilerDir);
   };
+  const bcfFile = path.join(projectDir, `${baseName}.bcf`);
+  const previousBcf = writtenAt(bcfFile);
   const exitCode = await runLatex();
 
   if (stopped) {
@@ -284,21 +317,23 @@ export async function compile(options: CompileOptions): Promise<void> {
   }
 
   // PDF exists — compilation succeeded (warnings are acceptable).
-  const containsBibliography = (await fs.promises.readdir(projectDir)).some((file) => file.toLowerCase().endsWith('.bib'));
-  if (containsBibliography && !stopped) {
-    const bcfFile = path.join(projectDir, `${baseName}.bcf`);
-    const usesBiber = fs.existsSync(bcfFile);
+  // What the document asks for, wherever its .bib file is. biblatex writes a .bcf file for Biber.
+  const usesBiber = ![null, previousBcf].includes(writtenAt(bcfFile));
+  if ((usesBiber || asksBibtex(path.join(projectDir, `${baseName}.aux`))) && !stopped) {
     const biber = path.join(activeCompilerDir, process.platform === 'win32' ? 'biber.exe' : 'biber');
     const bibtex = path.join(activeCompilerDir, process.platform === 'win32' ? 'bibtex.exe' : 'bibtex');
     const bibliographyTool = usesBiber && fs.existsSync(biber) ? biber : (fs.existsSync(bibtex) ? bibtex : biber);
     if (fs.existsSync(bibliographyTool)) {
       options.onLog(`Running ${path.basename(bibliographyTool, path.extname(bibliographyTool))} ${baseName} …`, 'info');
-      await runProcess(bibliographyTool, [baseName], projectDir, options.onLog, activeCompilerDir);
+      // Without this, MiKTeX looks on the internet for a .bib file that is missing.
+      const isQuiet = isMiktex(activeCompilerDir) && bibliographyTool === bibtex ? ['--miktex-disable-installer'] : [];
+      await runProcess(bibliographyTool, [...isQuiet, baseName], projectDir, options.onLog, activeCompilerDir);
       for (let pass = 0; pass < 2 && !stopped; pass += 1) {
         await runLatex();
       }
     }
   }
+  while (needsAnother && run < 4 && !stopped) await runLatex();
 
   if (stopped) {
     options.onDone(null, false);

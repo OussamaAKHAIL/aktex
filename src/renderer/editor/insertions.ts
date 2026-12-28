@@ -1,5 +1,6 @@
 // AKTeX — the LaTeX that the insert tools write: from what the user types, and back.
 // Pure text functions: no DOM, no editor.
+import { namedSigns, typedSigns } from './signs';
 
 export type InsertionKind = 'table' | 'plot' | 'code' | 'image';
 
@@ -11,7 +12,7 @@ export interface Insertion {
 
 /**
  * Text as the user typed it. Formulas and LaTeX commands are kept; other
- * characters that LaTeX would misread are escaped.
+ * characters that LaTeX would misread are escaped, and signs such as α get their name.
  */
 export function textLatex(text: string): string {
   const dollars = text.match(/(?<!\\)\$/g)?.length ?? 0;
@@ -21,7 +22,7 @@ export function textLatex(text: string): string {
     .replace(/(?<!\\)\$/g, dollars % 2 ? '\\$$' : '$$') // a lone $ is money, not math
     .split(/((?<!\\)\$.*?(?<!\\)\$|\\\(.*?\\\))/); // odd parts are formulas
   const hasCommand = parts.some((part, index) => index % 2 === 0 && /\\[a-zA-Z]/.test(part));
-  return parts.map((part, index) => {
+  return namedSigns(parts.map((part, index) => {
     // Inside \begin…\end, as in a matrix, & separates columns.
     const safe = part.replace(part.includes('\\begin{') ? /(?<!\\)[%#]/g : /(?<!\\)[&%#]/g, '\\$&');
     if (index % 2) return safe;
@@ -32,17 +33,18 @@ export function textLatex(text: string): string {
       .replace(/(?<!\\)\^/g, '\\^{}')
       .replace(/[<>|]/g, '$$$&$$')
       .replace(/(^|\s)~/g, '$1$$\\sim$$'); // “~5” means about 5; “Fig.~1” is a fixed space
-  }).join('');
+  }).join(''));
 }
 
 /** What the user typed to get this from `textLatex`. LaTeX that nobody types that way stays as it is. */
 export function typedText(latex: string): string {
-  const typed = latex
+  const source = latex.replace(/\$\\sim\$/g, '~');
+  const typed = [typedSigns(source), source].map((text) => text
     .replace(/\$([<>|])\$/g, '$1')
-    .replace(/\$\\sim\$/g, '~')
     .replace(/\\\^\{\}/g, '^')
-    .replace(/\\([&%#_{}$])/g, '$1');
-  return textLatex(typed) === latex ? typed : latex;
+    .replace(/\\([&%#_{}$])/g, '$1'));
+  // Older versions left a sign such as α as it was.
+  return typed.find((text) => textLatex(text) === namedSigns(latex)) ?? latex;
 }
 
 /** The parts of a text such as `{a},{b}` that are inside its outer braces. */
@@ -76,11 +78,11 @@ export function readFloat(latex: string): { placement: string; caption: string; 
   };
 }
 
-/** The first line that is not the same in both, apart from spaces at its ends. Null when all are. */
+/** The first line that is not the same in both, apart from spaces at its ends and signs that got their name. Null when all are. */
 export function changedLine(original: string, rebuilt: string): string | null {
   const lines = (text: string): string[] => text.normalize('NFC').split('\n').map((line) => line.trim()).filter(Boolean);
   const [before, after] = [lines(original), lines(rebuilt)];
-  const index = before.findIndex((line, position) => line !== after[position]);
+  const index = before.findIndex((line, position) => line !== after[position] && namedSigns(line) !== after[position]);
   if (index >= 0) return before[index];
   return before.length === after.length ? null : before[before.length - 1] ?? '';
 }
@@ -100,7 +102,7 @@ export const TABLE_LINE = { before: '\\par\\medskip\\noindent', after: '\\par\\m
  * How far that goes back from the `\begin` at `begin`, and what then has to follow the table.
  * A brace after a command, such as \resizebox, belongs to that command.
  */
-function aroundTable(text: string, begin: number): { before: number; after: string } {
+export function aroundTable(text: string, begin: number): { before: number; after: string } {
   const [before, brace = '', line = ''] = /(?:(?<=(?:^|\n)[ \t]*)(?<!\\[a-z]*box(?![a-z]).*\n[ \t]*)(\{)\\renewcommand\{\\arraystretch\}\{[\d.]+\}%\n\s*)?(\\par\\medskip\\noindent(?=\\begin\{tabularx))?\\begin\{tabularx?\}$/
     .exec(text.slice(Math.max(0, begin - 200), text.indexOf('}', begin) + 1)) ?? [''];
   return {

@@ -1,8 +1,9 @@
 // AKTeX — bidirectional SyncTeX integration.
 
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { promisify } from 'util';
 
 export interface SyncTexBox {
   page: number;
@@ -73,7 +74,7 @@ function queryView(
     const proc = spawn(synctex, [
       'view',
       '-i', `${Math.max(1, line)}:${Math.max(0, column)}:${portablePath(texFile)}`,
-      '-o', portablePath(pdfFile),
+      '-o', path.basename(pdfFile), // its folder can have letters that SyncTeX cannot open
     ], { cwd: path.dirname(pdfFile), windowsHide: true });
 
     proc.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
@@ -186,6 +187,55 @@ export async function viewInPdf(
   return { ...first, boxes };
 }
 
+interface CodePage {
+  read: (bytes: Buffer) => string;
+  letters: Set<string>;
+}
+let codePage: Promise<CodePage> | null = null;
+
+/** The code page of Windows, in which TeX Live writes file names. */
+async function findCodePage(): Promise<CodePage> {
+  const { stdout } = await promisify(execFile)('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage', '/v', 'ACP'], { windowsHide: true })
+    .catch(() => ({ stdout: '' }));
+  const page = /(\d+)\s*$/.exec(stdout)?.[1] ?? '1252';
+  const decoder = new TextDecoder({ 932: 'shift_jis', 936: 'gbk', 950: 'big5', 65001: 'utf-8' }[page] ?? `windows-${page}`);
+  // Every pair of bytes: some code pages need two for a letter.
+  const pairs = Buffer.from(Array.from({ length: 0x8000 }, (_item, index) => [0x80 + (index >> 8), index & 0xff]).flat());
+  return { read: (bytes) => decoder.decode(bytes), letters: new Set(decoder.decode(pairs)) };
+}
+
+/** Whether TeX Live can write the file name `real` as `written`. */
+function isWrittenAs(real: string, written: string, { letters }: CodePage): boolean {
+  return real.length === written.length && real.split('').every((letter, index) =>
+    letter.toLowerCase() === written[index].toLowerCase()
+    // A letter that the code page does not have becomes “?”, and some a similar letter: Ω an O.
+    || (letter > '~' && !letters.has(letter) && (written[index] === '?' || /[^\p{L}]|\p{Script=Latin}|\p{Script=Greek}/u.test(letter))));
+}
+
+/** The files that a path written by TeX Live can stand for. */
+async function filesWritten(folder: string, [name, ...rest]: string[], page: CodePage): Promise<string[]> {
+  if (name === undefined) return [folder];
+  const names = (await fs.promises.readdir(folder).catch((): string[] => [])).filter((real) => isWrittenAs(real, name, page));
+  if (names.length === 0 && fs.existsSync(path.join(folder, name))) names.push(name);
+  return (await Promise.all(names.map((real) => filesWritten(path.join(folder, real), rest, page)))).flat();
+}
+
+/** The file in the answer of SyncTeX, or null when that is not certain. */
+async function readFileName(written: Buffer, pdfFile: string): Promise<string | null> {
+  const name = written.toString('utf8').trim();
+  if (!name) return null;
+  const folder = path.dirname(pdfFile);
+  // The log starts with the name of the program that made the PDF. MiKTeX writes UTF-8.
+  const log = await fs.promises.readFile(pdfFile.replace(/\.pdf$/i, '.log'), 'latin1').catch(() => '');
+  if (/^.*MiKTeX/.test(log)) return path.resolve(folder, name);
+  const page = await (codePage ??= findCodePage());
+  const file = path.resolve(folder, name.includes('\ufffd') ? page.read(written).trim() : name);
+  const { root } = path.parse(file);
+  const files = await filesWritten(root, file.slice(root.length).split(path.sep), page);
+  // Two files can have the same written name. Opening the wrong one would be worse than none.
+  return files.length === 1 ? files[0] : null;
+}
+
 // PDF → Editor: given a click position in PDF, return source file + line
 export async function editFromPdf(
   compilerBinDir: string,
@@ -198,22 +248,20 @@ export async function editFromPdf(
   const synctex = path.join(compilerBinDir, executable);
 
   return new Promise((resolve) => {
-    let output = '';
+    const chunks: Buffer[] = [];
     const proc = spawn(synctex, [
       'edit',
-      '-o', `${page}:${Math.round(x)}:${Math.round(y)}:${portablePath(pdfFile)}`,
+      '-o', `${page}:${Math.round(x)}:${Math.round(y)}:${path.basename(pdfFile)}`,
     ], { cwd: path.dirname(pdfFile), windowsHide: true });
 
-    proc.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+    proc.stdout?.on('data', (chunk: Buffer) => { chunks.push(chunk); });
     proc.stderr?.on('data', () => { /* ignore */ });
     proc.on('error', () => resolve(null));
-    proc.on('close', () => {
+    proc.on('close', async () => {
       // Parse: "Input:<n>:<filepath>" or "Input:<filepath>", "Line:<n>", "Column:<n>"
-      const fileMatch = /Input:(?:\d+:)?([^\r\n]+)/i.exec(output);
-      let file = fileMatch ? fileMatch[1].trim() : '';
-      if (file) {
-        file = path.isAbsolute(file) ? path.normalize(file) : path.resolve(path.dirname(pdfFile), file);
-      }
+      const output = Buffer.concat(chunks).toString('latin1');
+      const written = /Input:(?:\d+:)?([^\r\n]+)/i.exec(output)?.[1] ?? '';
+      const file = await readFileName(Buffer.from(written, 'latin1'), pdfFile).catch(() => null);
       const line = parseInt(/Line:(\d+)/i.exec(output)?.[1] ?? '0', 10);
       const column = parseInt(/Column:(-?\d+)/i.exec(output)?.[1] ?? '0', 10);
       resolve(file && line > 0 ? { file, line, column: Math.max(0, column) } : null);

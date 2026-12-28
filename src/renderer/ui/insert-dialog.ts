@@ -1,6 +1,7 @@
 // AKTeX — the frame shared by the table, plot and code generators.
 import { changedLine } from '../editor/insertions';
 import { icon } from './icons';
+import { closePanel } from './panel';
 import { toast } from './toast';
 
 export interface InsertTarget {
@@ -14,6 +15,8 @@ export interface InsertDialog extends InsertTarget {
   /** What it makes, such as “Table”. */
   name: string;
   body: string;
+  /** Room for two columns. */
+  isWide?: boolean;
   /** Escape closes only an empty dialog, so it never throws work away. */
   isEmpty: () => boolean;
   /** The LaTeX to insert, or why it cannot be made. */
@@ -52,7 +55,7 @@ export function openInsertDialog(dialog: InsertDialog): OpenDialog | null {
   overlay.className = 'overlay';
   overlay.id = dialog.id;
   overlay.innerHTML = `
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="insert-title">
+    <div class="dialog${dialog.isWide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="insert-title">
       <div class="dialog-head">
         <h2 id="insert-title">${original === undefined ? 'Insert' : 'Edit'} ${dialog.name}</h2>
         <button class="dialog-close" type="button" aria-label="Close">${icon('close')}</button>
@@ -72,6 +75,7 @@ export function openInsertDialog(dialog: InsertDialog): OpenDialog | null {
     return element;
   };
   const close = (): void => {
+    closePanel(); // one that this dialog opened
     overlay.remove();
     document.removeEventListener('keydown', onKeyDown, true);
   };

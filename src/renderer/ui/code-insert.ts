@@ -1,5 +1,6 @@
 // AKTeX — code box generator, written for the listings package.
 import { inBraces, textLatex, typedText } from '../editor/insertions';
+import { ACCENTS, namedSigns } from '../editor/signs';
 import { sanitizeLabel } from './image-insert';
 import { InsertTarget, captionFields, openInsertDialog } from './insert-dialog';
 
@@ -36,10 +37,6 @@ const LANGUAGES: Record<string, string[]> = {
   XML: ['language=XML'],
 };
 
-/** Combining mark → LaTeX accent command. */
-const ACCENTS: Record<string, string> = {
-  '\u0300': '`', '\u0301': "'", '\u0302': '^', '\u0303': '~', '\u0308': '"', '\u030a': 'r', '\u030c': 'v', '\u0327': 'c',
-};
 const OTHER: Record<string, string> = {
   œ: '\\oe', Œ: '\\OE', æ: '\\ae', Æ: '\\AE', ø: '\\o', Ø: '\\O', ß: '\\ss', '€': '\\texteuro', '’': "'", '‘': '`', '“': '``', '”': "''",
   '«': '$\\ll$', '»': '$\\gg$', '–': '--', '—': '---', '…': '\\ldots', '°': '$^\\circ$', '²': '$^2$', '³': '$^3$', µ: '$\\mu$', '×': '$\\times$',
@@ -50,7 +47,8 @@ const OTHER: Record<string, string> = {
 function spelling(char: string): string | null {
   const [base, mark, ...more] = char.normalize('NFD');
   const accent = mark && more.length === 0 && /[a-z]/i.test(base) ? ACCENTS[mark] : undefined;
-  return accent ? `\\${accent}{${base}}` : OTHER[char] ?? null;
+  const named = namedSigns(char);
+  return accent ? `\\${accent}{${base}}` : OTHER[char] ?? (named === char ? null : named);
 }
 
 /** The choices of the last code box, so the next one looks the same. */

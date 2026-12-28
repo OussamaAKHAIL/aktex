@@ -11,7 +11,7 @@ import {
   getSelectionRange,
   initEditor,
   insertBlockAtCursor,
-  insertQuietly,
+  changeQuietly,
   insertTextAtCursor,
   openFind,
   redo,
@@ -24,13 +24,19 @@ import {
   wrapSelection,
 } from './editor/editor';
 import { Formula, MathRange, findFirstMath, findMathAt, formulaFromSelection, isInMath, parseDelimited } from './editor/math';
-import { TexFile, findDocument, isDocument } from './editor/documents';
+import { TexFile, filesOf, findDocument, isDocument, searchFolders } from './editor/documents';
 import { changeHeading, hasChapters, headingAt } from './editor/headings';
 import { InsertionKind, findInsertion, typedText } from './editor/insertions';
 import { findLink } from './editor/links';
 import { addItem, makeList } from './editor/lists';
 import { TextEdit, braceDepth, whyNotText } from './editor/places';
-import { documentClass, documentStart, missingPackages, packageLines, readPreamble } from './editor/packages';
+import { addedFor, afterColor, documentClass, documentStart, loadsXcolor, missingPackages, packageLines, readPreamble } from './editor/packages';
+import { findPlace, readProblems } from './editor/problems';
+import { applyChanges, NameChange, pictureFolders, Rename, renameReferences, UNSAFE_NAME } from './editor/references';
+import { setPreamble } from './editor/signs';
+import { makeFragile, slideAt } from './editor/slides';
+import { VisualTools, redrawFormulas, visualMode } from './editor/visual';
+import { readMacros } from './editor/macros';
 import {
   clearSyncMarker,
   closePdf,
@@ -54,18 +60,21 @@ import { escapeHtml, toast } from './ui/toast';
 import { icon, installIconSprite } from './ui/icons';
 import { initSplash } from './ui/splash';
 import { initLayout, persistOutlineCollapsed, restoreOutlineCollapsed } from './ui/layout';
-import { addLog, clearLog, hasLogLink, initLogPanel, LogType, openLog, problemCount, setLogTab } from './ui/logpanel';
+import { addLog, clearLog, explainLog, offerFix, hasLogLink, initLogPanel, LogType, openLog, problemCount, setLogTab } from './ui/logpanel';
 import { OutlineEntry, buildProjectOutline, renderOutline, wireOutlineSelection } from './ui/outline';
-import { hideFormulaHover, openFormulaEditor, openFormulaViewer, showFormulaHover } from './ui/formula';
-import { openImageInserter } from './ui/image-insert';
+import { hideFormulaHover, openFormulaEditor, openFormulaViewer, renderMath, setMacros, showFormulaHover } from './ui/formula';
+import { mimeFor, openImageInserter } from './ui/image-insert';
 import { hideImage, showImage } from './ui/image-preview';
 import { hidePdfTab, movePdfTab, showPdfTab, zoomPdfTab } from './pdf/pdf-tab';
+import { pdfPicture } from './pdf/picture';
 import { InsertTarget } from './ui/insert-dialog';
 import { openTableGenerator } from './ui/table-insert';
-import { openPlotGenerator } from './ui/plot-insert';
+import { openPlotGenerator, showPlot } from './ui/plot-insert';
 import { openCodeGenerator } from './ui/code-insert';
 import { toggleBuildFiles } from './ui/build-files';
+import { createTemplateChooser } from './ui/templates';
 import { BOLD, ITALIC, TextStyle, UNDERLINE, restyle, toggleColorPanel, toggleFontPanel, toggleHighlightPanel } from './ui/text-style';
+import { keepTabInWindows } from './ui/keep-tab';
 import { toggleTitlePanel } from './ui/titles';
 import { toggleListPanel } from './ui/lists';
 import { openLinkInserter } from './ui/link-insert';
@@ -82,6 +91,8 @@ import {
   isImage,
   isPdf,
   isSamePath,
+  moveOpenFolders,
+  pathKey,
   isViewOnly,
   isWithin,
   renderFileTree,
@@ -91,20 +102,21 @@ import {
 } from './ui/filetree';
 import { NamePromptOptions, askName } from './ui/name-prompt';
 import { KnownProject, renderProjects } from './ui/home';
+import { MissingPackages, askForPackages, downloadForDocument, wasPutOff } from './ui/package-download';
 import { openSettings } from './ui/settings';
 
 
 interface ProjectPayload { path: string; files: FileNode[]; mainFile: string | null; }
 interface AboutDetails { version: string; windows: string; compiler: string; }
 interface Look { style: string | null; windowButtons: string | null; }
-interface CompilerStatus { available: boolean; label: string; directory: string | null; chosen: string | null; warning: string | null; }
+interface CompilerStatus { available: boolean; label: string; directory: string | null; chosen: string | null; warning: string | null; isMiktex: boolean; }
 type CreateResult = { path: string } | { error: string };
 type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
 interface ImagePickResult { path: string; name: string; }
 interface ImageImportResult { absolutePath: string; relativePath: string; }
 
 interface AKTeXApi {
-  compile(mainFile: string): void;
+  compile(mainFile: string, canDownload?: boolean): void;
   stopCompile(): void;
   onCompileLog(callback: (line: string, type: LogType, run?: number) => void): void;
   onCompileDone(callback: (pdfPath: string | null, success: boolean) => void): void;
@@ -112,6 +124,12 @@ interface AKTeXApi {
   getCompilerStatus(): Promise<CompilerStatus>;
   chooseCompiler(): Promise<string | null>;
   detectCompiler(): Promise<void>;
+  findMissingPackages(): Promise<MissingPackages | null>;
+  findPackages(files: string[]): Promise<Array<{ file: string; name: string; title: string }> | null>;
+  downloadPackages(names: string[]): Promise<string | null>;
+  stopDownload(): void;
+  updateMiktex(): void;
+  onDownloadProgress(callback: (name: string, done: number) => void): () => void;
   syncToPdf(pdfPath: string, file: string, startLine: number, startCh: number, endLine: number, endCh: number): void;
   syncToEditor(pdfPath: string, page: number, x: number, y: number): void;
   onSyncToEditor(callback: (file: string, line: number) => void): void;
@@ -119,7 +137,7 @@ interface AKTeXApi {
   onSyncTexFailed(callback: (message: string) => void): void;
   onPdfPosition(callback: (position: PdfSyncPosition) => void): void;
   openProject(directory?: string): Promise<ProjectPayload | null>;
-  createProject(name: string): Promise<CreateResult | null>;
+  createProject(name: string, template: string): Promise<CreateResult | null>;
   listProjects(): Promise<KnownProject[]>;
   removeProject(directory: string): Promise<KnownProject[]>;
   refreshProject(): Promise<ProjectPayload | null>;
@@ -164,12 +182,20 @@ let activePdf: string | null = null;
 /** The document that the file in front belongs to: what Compile, the outline and added packages use. */
 let activeDocument: string | null = null;
 let compiledProject: string | null = null;
+let compiledFile = '';
+/** What the compiler said since Compile was clicked, with the row of each line in the log. */
+let compilerLines: Array<{ line: string; type: LogType; run: number; row: HTMLElement | null }> = [];
 let stopRequested = false;
 /** Why AKTeX uses another compiler than expected, or null. */
 let compilerWarning: string | null = null;
 let hasCompiler = true; // until the search ends
 let compilerLabel = '';
 let suppressSave = false;
+let isVisual = localStorage.getItem('aktex.visual') === 'on';
+/** Where the visual mode looks for pictures, as LaTeX does: put right before the name. */
+let shownFrom: string[] = [];
+/** The user's own commands that the visual mode drew the formulas with. */
+let drawnMacros = '';
 let saveTimer: number | null = null;
 let outlineTimer: number | null = null;
 let outlineEntries: OutlineEntry[] = [];
@@ -224,9 +250,9 @@ function logMissingCompiler(): void {
 
 // ── Tabs and file tree ───────────────────────────────────────────────────────
 
-function setActivePath(label: string): void {
-  required<HTMLElement>('active-path').textContent = label;
-  document.title = label.includes('—') ? label : `${label} — AKTeX`;
+function setActivePath(name: string): void {
+  required<HTMLElement>('active-path').textContent = `${name}\u2003AKTeX`; // a wide space
+  document.title = `${name}\u2003AKTeX`;
 }
 
 function renderTabs(): void {
@@ -329,7 +355,44 @@ function modeOf(filePath: string | null): FileMode {
   return {
     isLatex: filePath === null || /\.(tex|bib|sty|cls|txt|bbl|def|tikz|ltx|dtx)$/i.test(filePath),
     isReadOnly: filePath !== null && readOnly.has(filePath),
+    visual: isVisual && canBeVisual(filePath) ? visualMode(shownFrom.join('|'), VISUAL_TOOLS) : [],
   };
+}
+
+function canBeVisual(filePath: string | null): boolean {
+  return filePath !== null && isTex(filePath) && fileContents.has(filePath);
+}
+
+/** LaTeX looks for pictures from here. */
+function documentFolder(): string {
+  return (activeDocument ?? activeFile ?? '').replace(/[\\/][^\\/]*$/, '');
+}
+
+/** The picture that the text names, as LaTeX finds it, for an <img>. */
+async function loadPicture(name: string, page: number): Promise<{ address: string; density: number }> {
+  const names = isImage(name) || /\.pdf$/i.test(name) ? [name]
+    : /\.eps$/i.test(name) ? [name.replace(/\.eps$/i, '-eps-converted-to.pdf')] // LaTeX makes it from the .eps
+      : ['.pdf', '.png', '.jpg', '.jpeg'].map((ending) => name + ending);
+  for (const folder of shownFrom) {
+    for (const file of names) {
+      const data = await window.aktext.readBinaryFile(folder + file).catch(() => null); // not there: try the next
+      if (!data) continue;
+      if (/\.pdf$/i.test(file)) return pdfPicture(new Uint8Array(data), page);
+      return { address: URL.createObjectURL(new Blob([new Uint8Array(data).buffer as ArrayBuffer], { type: mimeFor(file) })), density: 1 };
+    }
+  }
+  throw new Error(`There is no picture ${name}.`);
+}
+
+const VISUAL_TOOLS: VisualTools = { drawMath: renderMath, drawPlot: showPlot, loadPicture };
+
+/** Only the way the text is drawn changes, never the text. */
+function setVisual(isOn: boolean): void {
+  isVisual = isOn;
+  localStorage.setItem('aktex.visual', isOn ? 'on' : 'off');
+  if (canBeVisual(activeFile)) setEditorMode(modeOf(activeFile));
+  updateTools();
+  editor.focus();
 }
 
 /** Puts text in the editor pane. Without a file it is only a message. */
@@ -345,6 +408,10 @@ function showText(content: string, filePath: string | null = null): void {
 function updateTools(): void {
   const canEdit = activeFile === null || (fileContents.has(activeFile) && !readOnly.has(activeFile));
   document.querySelectorAll<HTMLElement>('#code-toolbar .code-tool:not(.sync)').forEach((tool) => { tool.inert = !canEdit; });
+  const visual = required<HTMLButtonElement>('btn-visual');
+  visual.disabled = !canBeVisual(activeFile);
+  visual.classList.toggle('active', isVisual && !visual.disabled);
+  visual.setAttribute('aria-pressed', String(isVisual && !visual.disabled));
   updateSyncButtons();
 }
 
@@ -366,7 +433,7 @@ async function activateFile(filePath: string): Promise<void> {
   if (isImage(filePath)) void showImage(filePath);
   else if (isPdf(filePath)) void showPdfTab(filePath);
   else editor.focus();
-  setActivePath(`${fileName(filePath)} — AKTeX`);
+  setActivePath(fileName(filePath));
   updateTools();
   renderTabs();
   refreshTree();
@@ -396,7 +463,7 @@ async function closeFile(filePath: string): Promise<void> {
     await activateFile(next);
   } else {
     showText('% Welcome to AKTeX\n% Open a project folder to start writing.\n');
-    setActivePath('Untitled — AKTeX');
+    setActivePath('Untitled');
     updateTools();
     renderTabs();
     refreshTree();
@@ -540,6 +607,7 @@ function refreshOutlineDebounced(): void {
   outlineTimer = window.setTimeout(() => {
     outlineTimer = null;
     void refreshOutlineNow();
+    void refreshMacros();
   }, 420);
 }
 
@@ -574,7 +642,7 @@ async function acceptProject(payload: ProjectPayload): Promise<void> {
   if (!hasCompiler) logMissingCompiler();
   // First, because the main file may not open: nothing of the previous project may stay.
   showText(payload.mainFile ? '% Choose a file in the project tree.\n' : '% Create a main.tex file to begin.\n');
-  setActivePath(`${fileName(payload.path)} — AKTeX`);
+  setActivePath(fileName(payload.path));
   updateTools();
   renderTabs();
   if (payload.mainFile) await openFile(payload.mainFile);
@@ -601,12 +669,14 @@ async function openProject(directory?: string): Promise<void> {
 
 async function createProject(): Promise<void> {
   if (!await saveAllFiles()) return;
+  const templates = createTemplateChooser();
   const created = await askUntilAccepted({
     title: 'New project',
+    choices: templates.element,
     hint: 'Next, choose the folder to put it in.',
     confirm: 'Next',
     value: '',
-  }, (name) => window.aktext.createProject(name));
+  }, (name) => window.aktext.createProject(name, templates.chosen()));
   if (created) await openProject(created);
 }
 
@@ -672,8 +742,8 @@ function relativeName(filePath: string): string {
 }
 
 /** Every .tex file of the project, with its text as the user sees it. */
-function readSources(): Promise<TexFile[]> {
-  return Promise.all(filesInTree((node) => isTex(node.name)).map(async ({ path }) =>
+function readSources(names = /\.tex$/i): Promise<TexFile[]> {
+  return Promise.all(filesInTree((node) => names.test(node.name)).map(async ({ path }) =>
     ({ path, text: await currentText(path).catch(() => '') }))); // unreadable: opening it says why
 }
 
@@ -693,10 +763,38 @@ async function refreshDocument(): Promise<void> {
   activeDocument = found;
   required<HTMLElement>('btn-compile').title = `Compile${found ? ` ${relativeName(found)}` : ''} (Ctrl+Enter)`;
   await refreshOutlineNow();
+  await refreshMacros();
+}
+
+/** The project's own files, also as edited in a tab. Empty for LaTeX's own packages. */
+async function readOwn(filePath: string): Promise<string> {
+  return findInTree(filePath) ? currentText(filePath) : '';
+}
+
+/** Tells the formula previews which commands the document and the file in front define. */
+async function refreshMacros(): Promise<void> {
+  const main = activeDocument;
+  const source = main ? await currentText(main).catch(() => '') : '';
+  const preamble = main ? await readPreamble(source, main.replace(/[\\/][^\\/]*$/, ''), readOwn).catch(() => '') : '';
+  if (main !== activeDocument) return; // another look is on its way
+  // The files of the preamble come after it here, so what they define does not win.
+  const files = preamble.slice(documentStart(source) ?? source.length);
+  const macros = { ...readMacros(files), ...readMacros(source), ...readMacros(getEditorContent()) };
+  setMacros(macros);
+  setPreamble(preamble);
+  const folders = ['', ...pictureFolders(preamble)].map((folder) => `${documentFolder()}/${folder}`);
+  const hasMoved = folders.join('|') !== shownFrom.join('|');
+  shownFrom = folders;
+  if (!isVisual || !canBeVisual(activeFile)) return;
+  // A command that is a function cannot be compared.
+  const known = Object.values(macros).some((macro) => typeof macro === 'function') ? '' : JSON.stringify(macros);
+  if (hasMoved) setEditorMode(modeOf(activeFile));
+  else if (!known || known !== drawnMacros) redrawFormulas(editor);
+  drawnMacros = known;
 }
 
 /** Compiles the document of the file in front, or of a file or folder chosen in the tree. */
-async function compileDocument(chosen?: FileNode): Promise<void> {
+async function compileDocument(chosen?: FileNode, canDownload = false): Promise<void> {
   const compileButton = required<HTMLButtonElement>('btn-compile');
   if (compileButton.disabled) { // Ctrl+Enter while a compile is running
     if (chosen) toast('Wait until this compile ends, or stop it first.');
@@ -718,11 +816,75 @@ async function compileDocument(chosen?: FileNode): Promise<void> {
   if (chosen?.isDirectory && !isWithin(mainFile, chosen.path)) toast(`${chosen.name} has no document of its own, so AKTeX compiles the one it belongs to.`, 'info', 6000);
   addLog(`Compiling ${relativeName(mainFile)}…`);
   if (compilerWarning) addLog(compilerWarning, 'warning'); // may explain an error below
+  if (canDownload) addLog('MiKTeX downloads what is still missing, so this can take a few minutes.');
   required<HTMLButtonElement>('btn-stop').disabled = false;
   required<HTMLElement>('compiler-label').textContent = 'Compiling…';
   compiledProject = project?.path ?? null;
+  compiledFile = mainFile;
+  compilerLines = [];
   stopRequested = false;
-  window.aktext.compile(mainFile);
+  window.aktext.compile(mainFile, canDownload);
+}
+
+/** Puts the errors of the last run in plain words, and makes them lead to their place. */
+async function explainProblems(): Promise<void> {
+  const last = compilerLines.reduce((most, { run }) => Math.max(most, run), 0);
+  const lines = compilerLines.filter(({ run }) => run === 0 || run === last); // Biber and BibTeX have no number
+  const mainFile = compiledFile;
+  if (!lines.some(({ type }) => type === 'error')) return;
+  const sources = filesOf(mainFile, await readSources(/\.(?:tex|sty|cls|bib|ltx|tikz|pgf|def)$/i));
+  const problems = readProblems(lines.map(({ line, type }) => ({ line, isError: type === 'error' })), sources.map(({ text }) => text).join('\n'));
+  for (const problem of problems) {
+    const { row } = lines[problem.index];
+    const place = findPlace(problem, sources, mainFile);
+    if (row) explainLog(row, problem, place ? { text: `${relativeName(place.path)}, line ${place.line}`, onClick: () => { void goToLine(place.path, place.line); } } : undefined);
+  }
+  const missing = problems.filter((problem) => problem.missing);
+  if (missing.length === 0) return;
+  const [found, ours] = await Promise.all([window.aktext.findPackages(missing.map((problem) => problem.missing ?? '')), window.aktext.findMissingPackages()]);
+  if (!found) return; // TeX Live, or an old MiKTeX: the words above say what to do
+  const names = [...new Set(found.map(({ name }) => name))];
+  // One that AKTeX's own tools need brings all of those along: together is much faster.
+  const others = names.some((name) => ours?.packages.includes(name)) ? ours?.packages.filter((name) => !names.includes(name)) ?? [] : [];
+  for (const problem of missing) {
+    const { row } = lines[problem.index];
+    const known = found.find(({ file }) => file === problem.missing);
+    if (!row) continue;
+    if (!known) offerFix(row, 'MiKTeX has no package with this name. Check the spelling.');
+    else {
+      const more = others.length > 0 ? `, together with ${others.length === 1 ? 'one other package' : `the ${others.length} other packages`} that AKTeX uses` : '';
+      offerFix(row, `Your document needs the package ${known.name}: “${known.title}”. MiKTeX can download it from the internet${more}.`, {
+        text: 'Download and compile again',
+        onClick: () => { void downloadAndCompile([...names, ...others], mainFile); },
+      });
+    }
+  }
+}
+
+/** Downloads what `mainFile` needs and compiles it, also when another document is in front by then. */
+async function downloadAndCompile(names: string[], mainFile: string | null): Promise<void> {
+  if (!await downloadForDocument(names)) return;
+  const [node] = filesInTree(({ path }) => path === mainFile);
+  // What these packages need themselves comes with the compile.
+  if (node) await compileDocument(node, true);
+  else toast('The packages are there now. Open the document again to compile it.');
+}
+
+/** Offers the packages that AKTeX uses and a new MiKTeX does not have, once for each MiKTeX. */
+async function offerPackages(directory: string): Promise<void> {
+  if (wasPutOff(directory)) return;
+  const missing = await window.aktext.findMissingPackages();
+  if (!missing) return;
+  const isBusy = (): boolean => document.getElementById('splash') !== null || !required<HTMLButtonElement>('btn-stop').disabled;
+  while (isBusy()) await new Promise((resolve) => { window.setTimeout(resolve, 100); });
+  if (!document.querySelector('.overlay')) askForPackages(missing, directory, true);
+}
+
+async function goToLine(filePath: string, line: number): Promise<void> {
+  await openFile(filePath);
+  if (activeFile !== knownPath(filePath)) return; // it could not be opened, and a message says why
+  revealEditorLine(line);
+  editor.focus();
 }
 
 async function showPdf(pdfPath: string): Promise<void> {
@@ -941,9 +1103,13 @@ async function createEntry(kind: 'file' | 'folder', directory: string): Promise<
   if (isFile) await openFile(created);
 }
 
+function movedPath(filePath: string, from: string, to: string): string {
+  return isWithin(filePath, from) ? to + filePath.slice(from.length) : filePath;
+}
+
 /** Point everything that is open at the new path of a renamed file or folder. */
 function moveOpenFiles(from: string, to: string): void {
-  const moved = (filePath: string): string => isWithin(filePath, from) ? to + filePath.slice(from.length) : filePath;
+  const moved = (filePath: string): string => movedPath(filePath, from, to);
   const [edits, locked] = [[...unsaved], [...readOnly]];
   openFiles.splice(0, openFiles.length, ...openFiles.map(moved));
   for (const texts of [fileContents, onDisk]) {
@@ -960,13 +1126,45 @@ function moveOpenFiles(from: string, to: string): void {
   if (activePdf) activePdf = moved(activePdf);
   movePdfTab(moved);
   moveTreeColors(from, to);
+  moveOpenFolders(from, to);
+}
+
+/**
+ * Puts the new name in the commands that load the renamed file or folder. `sources` are the
+ * project's files from before. Must run between the saves, and never fails.
+ */
+async function updateReferences(rename: Rename, sources: TexFile[]): Promise<void> {
+  const folders = searchFolders(sources);
+  const pictures = [...new Set(sources.flatMap(({ text }) => pictureFolders(text)))];
+  const changed: string[] = [];
+  // The tree still has the old names.
+  const changesIn = (path: string, text: string): NameChange[] =>
+    renameReferences(text, folders.get(pathKey(path)) ?? [], pictures, rename, (file) => findInTree(file) !== null);
+  const users = sources.filter(({ path, text }) => changesIn(path, text).length > 0);
+  if (users.length > 0 && UNSAFE_NAME.test(fileName(rename.to))) {
+    toast(`${users.map(({ path }) => fileName(path)).join(', ')} still has the old name: LaTeX cannot load “${fileName(rename.to)}”. Use a name without % # { } , ~ $ or &.`, 'error', 10000);
+    return;
+  }
+  for (const { path } of users) {
+    const filePath = movedPath(path, rename.from, rename.to);
+    try {
+      const text = filePath === activeFile ? getEditorContent() : await currentText(filePath);
+      const changes = changesIn(path, text);
+      if (readOnly.has(filePath)) throw new Error('it is not a UTF-8 file');
+      await changeFile(filePath, text, changes);
+      changed.push(fileName(filePath));
+    } catch (error) {
+      toast(`Could not put the new name in ${fileName(filePath)}: ${messageFor(error)}.`, 'error', 8000);
+    }
+  }
+  if (changed.length > 0) toast(`Updated the name in ${changed.length > 3 ? `${changed.length} files` : changed.join(', ')}.`, 'info', 5000);
 }
 
 async function renameEntry(node: FileNode): Promise<void> {
   const wasPdf = activeFile !== null && isPdf(activeFile);
   const renamed = await askUntilAccepted({
     title: node.isDirectory ? 'Rename folder' : 'Rename file',
-    hint: 'Commands such as \\input that use the old name are not changed.',
+    hint: 'Commands such as \\input that use the old name are changed too.',
     confirm: 'Rename',
     value: node.name,
   }, async (name) => {
@@ -977,8 +1175,12 @@ async function renameEntry(node: FileNode): Promise<void> {
     }
     // Takes its turn among the saves, so none of them writes to the old path meanwhile.
     const rename = saving.then(async () => {
+      const sources = await readSources(/\.(?:tex|sty|cls)$/i);
       const result = await window.aktext.renameFile(node.path, name);
-      if ('path' in result) moveOpenFiles(node.path, result.path);
+      if ('path' in result) {
+        moveOpenFiles(node.path, result.path);
+        await updateReferences({ from: node.path, to: result.path, isDirectory: node.isDirectory }, sources);
+      }
       return result;
     });
     saving = rename.then(() => undefined, () => undefined);
@@ -1000,8 +1202,9 @@ async function renameEntry(node: FileNode): Promise<void> {
     }
   }
   if (activeFile) {
-    setActivePath(`${fileName(activeFile)} — AKTeX`);
+    setActivePath(fileName(activeFile));
     setEditorMode(modeOf(activeFile)); // notes.md can have become notes.tex
+    updateTools();
   }
   renderTabs();
   revealInTree(activeFile && isWithin(activeFile, renamed) ? activeFile : renamed);
@@ -1033,7 +1236,7 @@ function formulaAtSelection(): Formula | null {
  * document that the file in front belongs to.
  */
 function ensurePackages(latex: string): void {
-  if (missingPackages(latex, '').length === 0) return;
+  if (missingPackages(latex, '\\documentclass{letter}').length === 0) return; // no other class needs more
   // In turn with the saves, because this may write the main file.
   saving = saving.then(async () => {
     // Never fails the chain: the saves after it would stop too.
@@ -1049,36 +1252,63 @@ function ensurePackages(latex: string): void {
   });
 }
 
+/**
+ * Changes a file of the project, whether it is in front, in another tab or closed.
+ * `text` is what it has now. Must run between the saves.
+ */
+async function changeFile(filePath: string, text: string, changes: NameChange[]): Promise<void> {
+  if (filePath === activeFile) {
+    changeQuietly(changes);
+    return;
+  }
+  const updated = applyChanges(text, changes);
+  const known = unsaved.has(filePath) ? onDisk.get(filePath) ?? '' : text;
+  if (await window.aktext.saveFile(filePath, updated, known) !== null) throw new Error('another program changed it');
+  // If its tab came to the front meanwhile, it reloads like after any outside change.
+  if (filePath === activeFile) reloadIfChanged();
+  else if (fileContents.has(filePath)) { // open, or being opened right now
+    fileContents.set(filePath, updated);
+    onDisk.set(filePath, updated);
+    unsaved.delete(filePath);
+  }
+}
+
+function sayAdded(names: string[], filePath: string): void {
+  const added = `Added ${names.map(addedFor).join(' and ')} to ${fileName(filePath)}.`;
+  addLog(added);
+  toast(added);
+}
+
 /** Only for `ensurePackages`: must run between the saves. */
 async function addPackages(filePath: string, latex: string): Promise<void> {
   let names: string[] = [];
   try {
     const source = await currentText(filePath);
-    const readOwn = async (file: string): Promise<string> => (findInTree(file) ? currentText(file) : ''); // skips LaTeX's own packages
-    const preamble = await readPreamble(source, filePath.replace(/[\\/][^\\/]*$/, ''), readOwn);
+    const read = new Map<string, string>();
+    const preamble = await readPreamble(source, filePath.replace(/[\\/][^\\/]*$/, ''), async (file) => {
+      const text = await readOwn(file);
+      read.set(file, text);
+      return text;
+    });
     names = missingPackages(latex, preamble);
-    if (names.length === 0) return;
-
-    const inFront = filePath === activeFile;
-    const lines = packageLines(inFront ? getEditorContent() : source, names, preamble);
-    if (!lines) throw new Error('it has no \\begin{document}');
-    if (inFront) {
-      insertQuietly(lines.offset, lines.text);
-    } else {
-      const updated = source.slice(0, lines.offset) + lines.text + source.slice(lines.offset);
-      const known = unsaved.has(filePath) ? onDisk.get(filePath) ?? '' : source;
-      if (await window.aktext.saveFile(filePath, updated, known) !== null) throw new Error('another program changed it');
-      // If its tab came to the front meanwhile, it reloads like after any outside change.
-      if (filePath === activeFile) reloadIfChanged();
-      else if (fileContents.has(filePath)) { // open, or being opened right now
-        fileContents.set(filePath, updated);
-        onDisk.set(filePath, updated);
-        unsaved.delete(filePath);
+    // xcolor has to follow \usepackage{color} closely, so it goes into the file with that line.
+    if (names.some((name) => ['xcolor', 'pgfplots'].includes(name)) && !loadsXcolor(preamble) && afterColor(source) === null) {
+      for (const [file, text] of read) {
+        const offset = afterColor(text);
+        if (offset === null) continue;
+        await changeFile(knownPath(file), text, [{ from: offset, to: offset, insert: `${/\n$/.test(text.slice(0, offset)) ? '' : '\n'}\\usepackage{xcolor}\n` }]);
+        sayAdded(['xcolor'], file);
+        names = names.filter((name) => name !== 'xcolor');
+        break;
       }
     }
-    const added = `Added ${names.map((name) => `\\usepackage{${name}}`).join(' and ')} to ${fileName(filePath)}.`;
-    addLog(added);
-    toast(added);
+    if (names.length === 0) return;
+
+    const text = filePath === activeFile ? getEditorContent() : source;
+    const lines = packageLines(text, names, preamble);
+    if (!lines) throw new Error('it has no \\begin{document}');
+    await changeFile(filePath, text, [{ from: lines.offset, to: lines.offset, insert: lines.text }]);
+    sayAdded(names, filePath);
   } catch (error) {
     toast(`Could not add ${names.join(', ') || 'the package'} to ${fileName(filePath)}: ${messageFor(error)}.`, 'error', 6000);
   }
@@ -1086,7 +1316,13 @@ async function addPackages(filePath: string, latex: string): Promise<void> {
 
 /** Inserts what a generator made, on lines of its own. */
 function insertGenerated(latex: string): void {
+  // Beamer reads a slide twice, which code does not survive without this.
+  const change = latex.startsWith('\\begin{lstlisting}') ? makeFragile(getEditorContent(), getSelectionRange().from) : null;
   insertBlockAtCursor(latex);
+  if (change) {
+    changeQuietly([change]);
+    toast('Added “fragile” to this slide, so it can hold code.');
+  }
   ensurePackages(latex);
 }
 
@@ -1187,6 +1423,7 @@ async function chooseTitle(anchor: HTMLElement): Promise<void> {
   toggleTitlePanel(anchor, {
     current: headingAt(getEditorContent(), from, to),
     withChapters,
+    isSlide: slideAt(getEditorContent(), from) !== null,
     onChoose: (command, isNumbered) => {
       const range = getSelectionRange();
       const edit = changeHeading(getEditorContent(), range.from, range.to, command, isNumbered);
@@ -1201,11 +1438,13 @@ async function chooseTitle(anchor: HTMLElement): Promise<void> {
   });
 }
 
-function openInsertImage(target: InsertTarget): void {
+async function openInsertImage(target: InsertTarget): Promise<void> {
+  const isSlide = await activeClass() === 'beamer';
   openImageInserter({
     ...target,
+    isSlide,
     projectPath: project?.path ?? null,
-    documentFolder: activeDocument?.replace(/[\\/][^\\/]*$/, '') ?? null,
+    documentFolder: activeDocument && documentFolder(),
     onInsert: (latex) => {
       target.onInsert(latex);
       void refreshProject(); // the image was copied into figures/
@@ -1217,7 +1456,7 @@ const INSERT_TOOLS: Record<InsertionKind, (target: InsertTarget) => void> = {
   table: openTableGenerator,
   plot: openPlotGenerator,
   code: openCodeGenerator,
-  image: openInsertImage,
+  image: (target) => { void openInsertImage(target); },
 };
 
 /** Opens what is at the cursor again in the tool that made it. */
@@ -1308,6 +1547,7 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-fit-width').addEventListener('click', () => updatePdfInfo(fitWidth()));
   required<HTMLButtonElement>('btn-fit-page').addEventListener('click', () => updatePdfInfo(fitPage()));
 
+  required<HTMLButtonElement>('btn-visual').addEventListener('click', () => setVisual(!isVisual));
   required<HTMLButtonElement>('btn-code-to-pdf').addEventListener('click', syncSelectionToPdf);
   required<HTMLButtonElement>('btn-pdf-to-code').addEventListener('click', syncPdfToCode);
   required<HTMLButtonElement>('btn-save-pdf').addEventListener('click', () => { void downloadPdf(); });
@@ -1320,7 +1560,7 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-formula-viewer').addEventListener('click', (event) => {
     openFormulaViewer(formulaAtSelection(), event.currentTarget as HTMLElement);
   });
-  required<HTMLButtonElement>('btn-image').addEventListener('click', () => openInsertImage({ onInsert: insertGenerated }));
+  required<HTMLButtonElement>('btn-image').addEventListener('click', () => { void openInsertImage({ onInsert: insertGenerated }); });
   required<HTMLButtonElement>('btn-table').addEventListener('click', () => openTableGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-plot').addEventListener('click', () => openPlotGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-code').addEventListener('click', () => openCodeGenerator({ onInsert: insertGenerated }));
@@ -1385,6 +1625,7 @@ function wireUi(): void {
     if (event.ctrlKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); if (inTab) zoomPdfTab(1); else updatePdfInfo(zoomIn()); }
     if (event.ctrlKey && event.key === '-') { event.preventDefault(); if (inTab) zoomPdfTab(-1); else updatePdfInfo(zoomOut()); }
     if (event.ctrlKey && event.key === '0') { event.preventDefault(); if (inTab) zoomPdfTab(0); else updatePdfInfo(resetZoom()); }
+    if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'v' && canBeVisual(activeFile)) { event.preventDefault(); setVisual(!isVisual); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); syncSelectionToPdf(); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); syncPdfToCode(); }
     if (event.key === 'Escape') hideContextMenu();
@@ -1395,6 +1636,7 @@ function wireUi(): void {
 
 async function initialise(): Promise<void> {
   installIconSprite();
+  keepTabInWindows();
   initSplash();
   initLayout();
   initLogPanel();
@@ -1421,7 +1663,8 @@ async function initialise(): Promise<void> {
     hideFormulaHover();
   };
   editorElement.addEventListener('mousemove', (event) => {
-    const offset = getOffsetAtCoords(event.clientX, event.clientY);
+    // The visual mode draws it already.
+    const offset = (event.target as Element).closest('.cm-visual-drawn') ? null : getOffsetAtCoords(event.clientX, event.clientY);
     if (hovered && offset !== null && offset >= hovered.from && offset < hovered.to) return;
     clearHover();
     if (offset === null) return;
@@ -1452,7 +1695,8 @@ async function initialise(): Promise<void> {
 
   window.aktext.onCompileLog((line, type, run) => {
     // Not when another project was opened meanwhile.
-    if ((project?.path ?? null) === compiledProject) addLog(line, type, { run });
+    if ((project?.path ?? null) !== compiledProject) return;
+    compilerLines.push({ line, type, run: run ?? 0, row: addLog(line, type, { run }) });
   });
   window.aktext.onCompileDone((pdfPath, success) => {
     required<HTMLButtonElement>('btn-compile').disabled = false;
@@ -1460,6 +1704,7 @@ async function initialise(): Promise<void> {
     required<HTMLElement>('compiler-label').textContent = compilerLabel;
     if ((project?.path ?? null) !== compiledProject) return; // another project was opened meanwhile
     void refreshProject(); // the tree does not know the new PDF yet
+    void explainProblems();
     if (success && pdfPath) {
       addLog(`✓ Compilation successful — Output: ${fileName(pdfPath)}`, 'info');
       if (problemCount('error')) setLogTab('problems'); // LaTeX made a PDF in spite of them
@@ -1473,7 +1718,8 @@ async function initialise(): Promise<void> {
     }
   });
 
-  const setCompilerStatus = ({ available, label, warning }: CompilerStatus): void => {
+  let offeredFor: string | null = null;
+  const setCompilerStatus = ({ available, label, warning, directory, isMiktex }: CompilerStatus): void => {
     // The status arrives more than once; the warning is news only the first time.
     if (warning && warning !== compilerWarning) toast(`${warning} Open Settings (the gear button) to change this or try again.`, 'error', 15000);
     compilerWarning = warning;
@@ -1481,6 +1727,10 @@ async function initialise(): Promise<void> {
     if (!hasCompiler && available) {
       if (hasLogLink()) restartLog(); // “Click here to get one” is old news
       addLog('✓ LaTeX compiler found.');
+    }
+    if (isMiktex && directory && directory !== offeredFor) {
+      offeredFor = directory;
+      void offerPackages(directory);
     }
     hasCompiler = available;
     compilerLabel = label;
