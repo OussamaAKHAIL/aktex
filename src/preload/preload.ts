@@ -14,6 +14,11 @@ export interface ProjectPayload {
   mainFile: string | null;
 }
 
+export interface Look {
+  style: string | null;
+  windowButtons: string | null;
+}
+
 export interface CompilerStatus {
   available: boolean;
   label: string;
@@ -51,8 +56,8 @@ export type LogType = 'info' | 'error' | 'warning';
 contextBridge.exposeInMainWorld('aktext', {
   compile: (mainFile: string): void => ipcRenderer.send('compile:start', { mainFile }),
   stopCompile: (): void => ipcRenderer.send('compile:stop'),
-  onCompileLog: (callback: (line: string, type: LogType) => void): void => {
-    ipcRenderer.on('compile:log', (_event, data: { line: string; type: LogType }) => callback(data.line, data.type));
+  onCompileLog: (callback: (line: string, type: LogType, run?: number) => void): void => {
+    ipcRenderer.on('compile:log', (_event, data: { line: string; type: LogType; run?: number }) => callback(data.line, data.type, data.run));
   },
   onCompileDone: (callback: (pdfPath: string | null, success: boolean) => void): void => {
     ipcRenderer.on('compile:done', (_event, data: { pdfPath: string | null; success: boolean }) => callback(data.pdfPath, data.success));
@@ -69,6 +74,9 @@ contextBridge.exposeInMainWorld('aktext', {
     ipcRenderer.send('synctex:toEditor', { pdfPath, page, x, y }),
   onSyncToEditor: (callback: (file: string, line: number) => void): void => {
     ipcRenderer.on('synctex:toEditor', (_event, data: { file: string; line: number }) => callback(data.file, data.line));
+  },
+  onProblem: (callback: (message: string) => void): void => {
+    ipcRenderer.on('app:problem', (_event, message: string) => callback(message));
   },
   onSyncTexFailed: (callback: (message: string) => void): void => {
     ipcRenderer.on('synctex:failed', (_event, data: { message: string }) => callback(data.message));
@@ -111,11 +119,16 @@ contextBridge.exposeInMainWorld('aktext', {
     ipcRenderer.invoke('image:import', { sourcePath, projectPath, documentFolder }),
   exportZip: (): Promise<boolean> => ipcRenderer.invoke('project:export-zip'),
   importZip: (): Promise<ProjectPayload | null> => ipcRenderer.invoke('project:import-zip'),
-  openCompilerHelp: (): void => ipcRenderer.send('compiler:install-help'),
+  getLook: (): Look & { isMaximized: boolean } => ipcRenderer.sendSync('look:get') as Look & { isMaximized: boolean },
+  setLook: (change: Partial<Look>): Promise<void> => ipcRenderer.invoke('look:set', change),
+  openCompilerSite: (name: 'miktex' | 'texlive'): void => ipcRenderer.send('compiler:site', name),
   aboutDetails: (): Promise<AboutDetails> => ipcRenderer.invoke('about:details'),
   readLicense: (name: 'aktex' | 'packages'): Promise<string> => ipcRenderer.invoke('about:license', name),
   reportProblem: (): Promise<void> => ipcRenderer.invoke('about:report'),
   closeWindow: (): void => ipcRenderer.send('window:close'),
   minimizeWindow: (): void => ipcRenderer.send('window:minimize'),
   maximizeWindow: (): void => ipcRenderer.send('window:maximize'),
+  onMaximized: (callback: (isMaximized: boolean) => void): void => {
+    ipcRenderer.on('window:maximized', (_event, isMaximized: boolean) => callback(isMaximized));
+  },
 });

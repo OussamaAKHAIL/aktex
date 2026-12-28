@@ -1,7 +1,7 @@
 # AKTeX — Project Handoff
 
-> **Current version:** v0.2.0 (2026-12-25), commit `220c7ef`
-> **Not released yet:** the fixes under “Unreleased” in `CHANGELOG.md` (2026-12-27)
+> **Current version:** v0.2.1 (2026-12-27); its code is commit `8b89b8e`
+> **Previous version:** v0.2.0 (2026-12-25), commit `220c7ef`
 > **Status:** working Electron desktop app + Windows NSIS installer, verified
 > locally. Work happens on the branch `test`.
 > **Platform:** Windows 10/11 x64 · **License:** MIT
@@ -26,13 +26,13 @@ TypeScript (strict). It:
   - bottom: collapsible Output/Problems terminal.
 - Starts with a homepage that lists the projects.
 - Has offline KaTeX formula editor/viewer/hover; table, plot and code box generators;
-  a symbol picker; styles and colors; an image inserter. Missing LaTeX packages are
+  a symbol picker; titles, fonts and colors; an image inserter. Missing LaTeX packages are
   added automatically.
-- Has Settings with the compiler choice and an About section.
+- Has Settings with the compiler choice, the style and an About section.
 - Packages as a per-machine NSIS installer and is built by GitHub Actions.
 
-The visual theme is a dark palette lifted from the AKTeX logo (`#141414` base,
-`#1c1c1c` panels, cream text, orange accent).
+The first style, AKTeX, is a dark palette lifted from the logo (`#141414` base, `#1c1c1c`
+panels, cream text, orange accent). Midnight is near-black and blue, Daylight is light.
 
 ---
 
@@ -65,7 +65,7 @@ aktex/
 │           ├── logpanel.ts     # collapsible Output/Problems terminal
 │           ├── outline.ts      # section parser + include-aware project outline
 │           ├── home.ts         # project list on the homepage
-│           ├── settings.ts     # settings dialog (LaTeX compiler)
+│           ├── settings.ts     # settings dialog (LaTeX compiler, style)
 │           ├── about.ts        # About AKTeX, at the bottom of Settings
 │           ├── filetree.ts     # project tree: open/closed folders, target folder
 │           ├── build-files.ts  # list of the files made by LaTeX
@@ -76,13 +76,17 @@ aktex/
 │           ├── table-insert.ts # table generator
 │           ├── symbols.ts      # symbol picker (lists come from formula.ts)
 │           ├── plot-insert.ts  # plot generator (pgfplots)
-│           ├── text-style.ts   # styles and colors for the selection
+│           ├── text-style.ts   # bold, fonts, sizes and colors for the selection
+│           ├── titles.ts       # list of titles (section, subsection …)
+│           ├── lists.ts        # list of list types
+│           ├── link-insert.ts  # link window
+│           ├── tree-colors.ts  # colors of files and folders in the tree
 │           ├── code-insert.ts  # code boxes (listings)
 │           ├── insert-dialog.ts # frame shared by the table, plot and code dialogs
 │           ├── panel.ts        # frame shared by the symbol and style panels
 │           ├── splash.ts       # launch fade-in
 │           ├── toast.ts        # transient notifications
-│           └── theme.ts        # legacy theme helper
+│           └── theme.ts        # style: AKTeX, Midnight, Daylight
 ├── assets/
 │   ├── icon.png                # original app icon
 │   ├── icon-512.png            # square 512 app icon
@@ -148,8 +152,7 @@ Generated/ignored: `dist/`, `release/`, `node_modules/`, `.npm-cache/`,
   sizes; visual-only code wrapping (`EditorView.lineWrapping`).
 - **Outline widget** below project tree; section parsing; click to navigate.
 - **Code tool strip** above editor: undo/redo, formula editor, formula viewer,
-  image inserter, To PDF; future tools (AI, magic, reference, table, inline
-  edit, symbols, settings, navigation) visibly disabled.
+  image inserter, To PDF. Tools not built yet are in `#unfinished-tools`, hidden.
 - **Formula editor/viewer** with offline KaTeX:
   - category palettes + selection-aware snippet insertion,
   - live preview, block/inline, environment wrapper, saved formulas (`Mine`),
@@ -157,8 +160,8 @@ Generated/ignored: `dist/`, `release/`, `node_modules/`, `.npm-cache/`,
   - formula viewer popover for selected LaTeX / current line.
 - **Image inserter**: pick image, blob preview, copy into project `figures/`,
   insert `\includegraphics` or full `figure` environment.
-- **Log panel**: collapsible from title bar/header, auto-opens on compile/error,
-  Output/Problems tabs, persists height/collapsed state.
+- **Log panel**: collapsible from title bar/header, closed at launch, opens when no PDF is made,
+  Output/Problems tabs, persists height.
 - **Icons & splash**: supplied icon set integrated as inline SVG sprite;
   launch fade-in using `assets/launching logo.png`; CSP updated for blob images
   and KaTeX fonts.
@@ -221,7 +224,45 @@ Generated/ignored: `dist/`, `release/`, `node_modules/`, `.npm-cache/`,
 - **Docs**: README/CHANGELOG/AGENTS updated; debug flags extended
   (`--open-tex=`, `--sync-multi`, `--dump-state`) for verification.
 
-### After 0.2.0 (unreleased, 2026-12-27)
+### After version 0.2.1 (not released)
+
+- **Tool strip**: text tools first, each with its own button. Tools not built yet are hidden.
+- **Design page** (`design/AKTeX UI.html`): one offline file, captured from the running app with a
+  sample thesis, so it does not follow later changes to the app.
+  It has the same styles in its Settings.
+- **Style** (`ui/theme.ts`, colors under `[data-theme="…"]` in `index.html`): every color is a
+  `var()`, also in the CodeMirror theme. Kept in `settings.json`, so several windows can
+  share it; the small bundle `first-paint.ts` puts it back before anything is drawn. The highlighter tells
+  titles, `\begin`/`\end` and references apart, so a style can color them.
+- **Window buttons** (`[data-window]` in `index.html`, `windowButtons` in `settings.json`):
+  both sets are in the title bar and the style shows one. Main sends `window:maximized`.
+- **Terminal** (`ui/logpanel.ts`): closed at every launch. A compile without a PDF, a missing
+  compiler or the user opens it; otherwise `#log-summary` shows the counts. Lines of
+  pdflatex carry the number of their run, and only the last run counts. Errors outside a
+  compile are toasts.
+- **Window**: the page is drawn hidden at the size of the screen, and `showWindow()`
+  maximizes the window once the page has loaded. Shown earlier, the logo is off center or
+  the window flashes white. `first-paint.ts` keeps the launch screen at that size. The pane sizes in `ui/layout.ts` are the ones the
+  user chose; less is shown while there is no room, and it is not saved.
+- **No compiler**: `logMissingCompiler()` adds the error with a link to
+  `openSettings({ getCompiler: true })`. `compile:start` searches again when none is known.
+- **Titles** (`ui/titles.ts`, `editor/headings.ts`): `changeHeading()` turns a line into a
+  title or back, and refuses lines that are not plain text.
+- **Lists** (`ui/lists.ts`, `editor/lists.ts`): no package needed; letters change `\theenumi`,
+  so `\ref` shows the same. Beamer gets `[a.]` instead.
+- **Links** (`ui/link-insert.ts`, `editor/links.ts`): `hyperref` is set to `hidelinks`,
+  so the color is written in the link itself, inside `\href`.
+- **Table size** (`ui/table-insert.ts`): a table with a width is a `tabularx`, with `\hsize`
+  shares that add up to the number of columns. As wide as its text, it is the plain
+  `tabular` of before, so the pencil still opens old tables. Without a caption, a sized
+  table gets a line of its own (`TABLE_LINE`) and the row height is in braces around it;
+  `aroundTable` in `editor/insertions.ts` finds both, but never the brace of another command.
+- **Tree colors** (`ui/tree-colors.ts`): by path, in `localStorage` (`aktex.tree.colors`).
+- **⋯ menu** (`#more-menu`): Import and Export ZIP.
+- **Styles** (`ui/text-style.ts`, `applyStyle`): a style is removed when it is there already,
+  and replaces another of its kind.
+
+### Version 0.2.1 (2026-12-27, code in commit `8b89b8e`)
 
 - **Compile target**: `findMainTex` in main always chose the same document, whatever tab
   was open. `editor/documents.ts` now finds the document of the file in front: the one
@@ -262,8 +303,8 @@ The full list is in `CHANGELOG.md`; the design is in section 4. In short:
 
 ### Main process
 
-- Window: 1440×920, min 960×650, hidden title bar, dark background, custom
-  traffic-light buttons; `icon` from packaged `assets/icon.png`.
+- Window: maximized at launch, floating at up to 1440×920, min 960×650, hidden title bar, background of the chosen
+  style, custom window buttons (circles or Windows-like); `icon` from packaged `assets/icon.png`.
 - Settings (`main/settings.ts`): `settings.json` in Electron's userData folder
   holds `compilerDir` and `projects` (`{path, opened}`, newest first).
 - Compiler detection: async, each candidate has 10 s to answer (`ANSWER_TIMEOUT`);
@@ -277,7 +318,7 @@ The full list is in `CHANGELOG.md`; the design is in section 4. In short:
 - IPC surface (renderer↔main):
   - compile: `compile:start`, `compile:stop`, `compile:log`, `compile:done`,
     `compiler:status`, `compiler:status-get`, `compiler:choose`,
-    `compiler:detect`, `compiler:install-help`
+    `compiler:detect`, `compiler:site`
   - files: `file:read`, `file:read-binary`, `file:open`, `file:save`,
     `file:create`, `folder:create` (both `{directory, name}`), `file:rename`
     (`{path, name}`), all three → `{path}` or `{error}`; `file:delete`
@@ -421,7 +462,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
   load/min 1.5 s, safety 5 s.
 - Titlebar `#wordmark` uses `logo.png` (height 20 px) — not text.
 - Layout splitters: sidebar, PDF, log, outline project; `localStorage` keys
-  `aktex.layout.*`; double-click reset; arrow keys; collapsed log/outline state.
+  `aktex.layout.*`; double-click reset; arrow keys; collapsed outline state.
 - Theme CSS variables in `index.html`.
 
 ### Build & packaging
@@ -470,7 +511,7 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 
 ## 6. Verification performed
 
-### Unreleased fixes (2026-12-27)
+### v0.2.1 (2026-12-27)
 
 - `npm run build` and the smoke test pass. The smoke test now also reopens a table, a
   plot, a code box and an `align*` with the pencil, and checks that nothing changes.
@@ -480,7 +521,9 @@ State: `project`, `openFiles`, `fileContents`, `activeFile`, `activePdf`,
 - When two test windows cover each other, Chromium stops drawing the hidden one, and
   checks fail for no real reason. `--disable-features=CalculateNativeWinOcclusion` avoids it.
 - Not verified: the save dialog of Download PDF and the file picker of Insert Image
-  (native windows), deleting a build file, and a packaged build.
+  (native windows), deleting a build file, and running the installer itself.
+- Packaged: `release/AKTeX-0.2.1-x64.exe`, unsigned. `after-pack.cjs` logged the license
+  list and the icon. The packaged app passed 12 checks from a folder outside the repo.
 
 ### v0.2.0 (2026-12-25)
 
@@ -502,6 +545,10 @@ documents, and opening GitHub from “Report a problem” (the call was intercep
 
 Notes for the next packaging run:
 
+- While the repo has the Low integrity label (section 5), packaging stops with the NSIS
+  message “Error writing temporary file”. Set `TEMP` and `TMP` to a folder in the repo for
+  that command. The installer gets the label too, so copy it to a normal folder, such as
+  Downloads, before running it. Uploading it is not affected.
 - Where `%LOCALAPPDATA%\electron` is not writable, set `ELECTRON_CACHE` and
   `ELECTRON_BUILDER_CACHE` to folders that are.
 - The workflow attaches the installer to a GitHub Release for tags that start with `v`.
@@ -558,8 +605,8 @@ Debug-only flags (see `AGENTS.md`): `--project`, `--screenshot`,
 ### Ideas and limits
 
 - Windows code signing (SmartScreen warning currently).
-- More settings (font size, theme).
-- Implement disabled tool-strip tools: AI assistant, magic tools, reference
+- More settings (font size).
+- Build the hidden tools in `#unfinished-tools`: AI assistant, magic tools, reference
   insertion, settings, back/forward, overflow menu.
 - Renaming a file or folder does not rewrite the `\input` lines that name it.
 - Offline OCR for “Recognize from Image” (currently placeholder).
@@ -575,6 +622,7 @@ Debug-only flags (see `AGENTS.md`): `--project`, `--screenshot`,
 
 ## 10. Key commit references
 
+- `8b89b8e` `bugs bugs bugs (rb v0.2.1)` — the code of v0.2.1
 - `220c7ef` `the v0.2.0`
 - `2f85567` `v0.1.2`
 - `30b0ade` `the version 0.1.1` — dev/installer/CI fixes + release

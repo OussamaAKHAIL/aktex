@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="aktex" data-window="circles">
 
 <head>
   <meta charset="UTF-8" />
@@ -7,27 +7,155 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob: file:;" />
   <title>AKTeX</title>
+  <!-- Before anything is drawn: the style the user chose. -->
+  <script src="first-paint.js"></script>
   <link rel="stylesheet" href="katex.min.css" />
   <style>
-    :root {
+    /* The colors of each style (ui/theme.ts). Everything else uses these names, never a color
+       of its own, so a new style is one more block here, one more line in STYLES and one
+       in STYLE_BACKGROUNDS (main/index.ts). */
+    [data-theme="aktex"] {
       color-scheme: dark;
       --bg-base: #141414;
       --bg-panel: #1c1c1c;
+      --bg-bar: #191919;
       --bg-surface: #242424;
       --bg-active: #2e2e2e;
       --bg-deep: #101010;
+      --bg-well: #0c0c0c;
+      --bg-field: #1b1b1b;
+      --bg-menu: #1e1e1e;
+      --bg-dialog: #151515;
+      --bg-dialog-bar: #171717;
       --border: #2f2f2f;
       --border-strong: #3b3b3b;
       --border-subtle: #242424;
+      --border-hover: #4a4a4a;
       --text-primary: #ede8dc;
       --text-muted: #8d8a83;
       --text-dim: #5a5751;
       --accent: #c8742a;
       --accent-bright: #e08535;
-      --accent-soft: rgba(200, 116, 42, .14);
+      --accent-hover: #e08535;
+      --on-accent: #ffffff;
+      --button: #c8a965;
+      --button-hover: #dcbc77;
+      --on-button: #17130c;
+      --button-line: #c8a965;
       --log-error: #e05555;
       --log-warn: #d4a017;
       --log-ok: #5cad6e;
+      --pdf-bg: #282828;
+      --pdf-glow: #363636;
+      --shade: #000000;
+      --line-number: #4a4a4a;
+      --code-command: #c8742a;
+      --code-title: #c8742a;
+      --code-block: #c8742a;
+      --code-link: #c8742a;
+      --code-brace: #d4a017;
+      --code-option: #9a8a6a;
+      --code-math: #6fa8d0;
+      --code-comment: #5a7a5a;
+    }
+
+    /* Near-black and blue, with a color for each kind of command. */
+    [data-theme="midnight"] {
+      color-scheme: dark;
+      --bg-base: #08090c;
+      --bg-panel: #0e0f13;
+      --bg-bar: #0b0c10;
+      --bg-surface: #1a1c23;
+      --bg-active: #20242f;
+      --bg-deep: #08090c;
+      --bg-well: #050608;
+      --bg-field: #15171d;
+      --bg-menu: #14161c;
+      --bg-dialog: #101218;
+      --bg-dialog-bar: #13151c;
+      --border: #22252e;
+      --border-strong: #343947;
+      --border-subtle: #181a21;
+      --border-hover: #4b5264;
+      --text-primary: #e7e9ee;
+      --text-muted: #a0a6b4;
+      --text-dim: #7d8494;
+      --accent: #2563eb;
+      --accent-bright: #7aa8ff;
+      --accent-hover: #1d53c9;
+      --on-accent: #ffffff;
+      --button: #2563eb;
+      --button-hover: #1d53c9;
+      --on-button: #ffffff;
+      --button-line: #8bb3ff;
+      --log-error: #ff6b6b;
+      --log-warn: #f2b13c;
+      --log-ok: #4cc38a;
+      --pdf-bg: #16181f;
+      --pdf-glow: #232733;
+      --shade: #000000;
+      --line-number: #6b7282;
+      --code-command: #8bb3ff;
+      --code-title: #b99bff;
+      --code-block: #62d98b;
+      --code-link: #ff7b72;
+      --code-brace: #a0a6b4;
+      --code-option: #d9b36c;
+      --code-math: #5cc8e0;
+      --code-comment: #7d8494;
+    }
+
+    /* Light. The gray around it keeps the white page of the PDF in view. */
+    [data-theme="daylight"] {
+      color-scheme: light;
+      --bg-base: #e3e7ec;
+      --bg-panel: #f9fafb;
+      --bg-bar: #eff2f5;
+      --bg-surface: #e6eaef;
+      --bg-active: #d9e0e7;
+      --bg-deep: #ffffff;
+      --bg-well: #ffffff;
+      --bg-field: #ffffff;
+      --bg-menu: #ffffff;
+      --bg-dialog: #f6f8fa;
+      --bg-dialog-bar: #ebeff3;
+      --border: #d0d7df;
+      --border-strong: #b4bfca;
+      --border-subtle: #dfe4ea;
+      --border-hover: #8d9baa;
+      --text-primary: #1b2530;
+      --text-muted: #475462;
+      --text-dim: #5b6876;
+      --accent: #b5530a;
+      --accent-bright: #994305;
+      --accent-hover: #994305;
+      --on-accent: #ffffff;
+      --button: #2b3b4d;
+      --button-hover: #3b4f66;
+      --on-button: #ffffff;
+      --button-line: #2b3b4d;
+      --log-error: #bd2c2c;
+      --log-warn: #855c00;
+      --log-ok: #24703c;
+      --pdf-bg: #c3cbd4;
+      --pdf-glow: #d0d7df;
+      --shade: #2d3b4a80;
+      --line-number: #74818f;
+      --code-command: #b5530a;
+      --code-title: #8a2a74;
+      --code-block: #1c6e49;
+      --code-link: #1a5fad;
+      --code-brace: #7d5a00;
+      --code-option: #6a5a35;
+      --code-math: #0d6b7d;
+      --code-comment: #5f7363;
+      --logo-filter: invert(1) hue-rotate(180deg);
+      --tree-shade: 45%;
+    }
+
+    [data-theme] { --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+    :root {
       --font-display: Georgia, 'Times New Roman', serif;
       --font-ui: Inter, 'Segoe UI', system-ui, sans-serif;
       --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
@@ -119,6 +247,22 @@
     .min { background: #d4a017; }
     .max { background: #5cad6e; }
 
+    /* The other window buttons: line, square and X in the corner, as in Windows. */
+    .window-buttons { display: none; align-self: stretch; margin-right: -14px; -webkit-app-region: no-drag; }
+    .window-buttons button { display: grid; place-items: center; width: 46px; border: 0; background: none; color: var(--text-primary); }
+    .window-buttons button:hover { background: var(--bg-active); }
+    .window-buttons button:focus-visible { outline: 1px solid var(--accent-bright); outline-offset: -2px; }
+    .window-buttons [data-window-button="close"]:hover { background: #c42b1c; color: #fff; }
+    [data-window="windows"] .window-buttons { display: flex; }
+    [data-window="windows"] .traffic-lights,
+    :root:not([data-maximized]) .window-buttons .when-maximized,
+    [data-maximized] .window-buttons .when-normal { display: none; }
+
+    /* The window can be moved, minimized and closed while the launch screen is shown. */
+    body:has(#splash) #titlebar { position: relative; z-index: 9001; width: var(--launch-width, auto); }
+    body:has(#splash:not(.done)) #titlebar { border-color: transparent; }
+    body:has(#splash:not(.done)) :is(#wordmark, #active-path, .titlebar-actions) { visibility: hidden; }
+
     #wordmark {
       display: flex;
       align-items: center;
@@ -205,14 +349,15 @@
 
     .tb-btn.compile {
       background: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
       padding: 6px 13px;
       font-weight: 600;
     }
 
-    .tb-btn.compile:hover {
-      background: var(--accent-bright);
-      color: #fff;
+    .tb-btn.compile:hover,
+    .tb-btn.compile:disabled:hover {
+      background: var(--accent-hover);
+      color: var(--on-accent);
     }
 
     .tb-btn:disabled,
@@ -343,6 +488,7 @@
 
     #project-section {
       height: var(--project-height);
+      max-height: calc(100% - 110px); /* the outline stays in view when the log opens */
       flex: none;
     }
 
@@ -461,6 +607,9 @@
       flex: none;
       opacity: .76;
     }
+
+    .tree-item.colored .ak-icon:not(.tree-chevron) { color: color-mix(in srgb, var(--tree-color), var(--text-primary) var(--tree-shade, 0%)); opacity: 1; }
+    .tree-item.colored .tree-label { color: color-mix(in srgb, var(--tree-color), var(--text-primary) var(--tree-shade, 0%)); }
 
     .tree-item .tree-label {
       overflow: hidden;
@@ -623,19 +772,15 @@
 
     /* ── Code toolbar ────────────────────────────────────────────────────── */
     .code-toolbar {
-      height: 39px;
+      min-height: 39px;
       flex: none;
-      display: flex;
-      align-items: center;
-      gap: 1px;
-      padding: 0 7px;
-      background: #191919;
+      container: tools / inline-size;
+      background: var(--bg-bar);
       border-bottom: 1px solid var(--border-subtle);
-      overflow-x: auto;
-      overflow-y: hidden;
     }
 
-    .code-toolbar::-webkit-scrollbar { height: 0; }
+    /* A second row in a very narrow pane, so no tool is ever out of sight. */
+    .code-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; padding: 5px 7px; }
 
     .code-tool {
       display: grid;
@@ -657,7 +802,7 @@
 
     .code-tool.active {
       background: var(--accent-soft);
-      border-color: rgba(200, 116, 42, .45);
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
       color: var(--accent-bright);
     }
 
@@ -677,17 +822,34 @@
 
     .code-spacer { flex: 1; }
 
+    /* A button with a name, for tools that open a list. */
+    .code-tool.menu { display: flex; align-items: center; gap: 4px; width: auto; padding: 0 5px; font: 500 11px var(--font-ui); }
+    .code-tool .letter { font: 15px/1 Georgia, 'Times New Roman', serif; }
+    .code-tool b.letter { font-weight: 700; }
+    .code-tool i.letter { font-style: italic; }
+    .code-tool u.letter { text-underline-offset: 2px; }
+
     .code-tool.sync {
-      position: sticky; /* stays in sight when the strip is too narrow */
-      right: 0;
-      background: #191919;
+      display: flex;
+      align-items: center;
       width: auto;
+      margin-left: auto;
+      white-space: nowrap;
       gap: 5px;
       padding: 0 8px;
       color: var(--text-muted);
       font-size: 10px;
       font-weight: 600;
       letter-spacing: .02em;
+    }
+
+    @container tools (max-width: 690px) {
+      .code-strip { gap: 0; padding: 5px 4px; }
+      .code-tool { width: 23px; }
+      .code-tool.menu { gap: 2px; padding: 0 3px; }
+      .code-tool.menu .ak-icon:first-child { display: none; } /* its name says enough */
+      .code-sep { margin: 0 1px; }
+      .code-tool.sync { gap: 3px; padding: 0 4px; }
     }
 
     #editor {
@@ -840,15 +1002,15 @@
       align-items: center;
       padding: 18px 18px 28px;
       gap: 0;
-      background: #2b2b2b;
-      background-image: radial-gradient(circle at 50% 0, #363636 0, #282828 62%);
+      background: var(--pdf-bg);
+      background-image: radial-gradient(circle at 50% 0, var(--pdf-glow) 0, var(--pdf-bg) 62%);
       touch-action: pan-y;
       overscroll-behavior: contain;
       position: relative;
     }
 
     .pdf-empty {
-      color: #999;
+      color: var(--text-muted);
       text-align: center;
       line-height: 1.7;
       margin: auto;
@@ -857,7 +1019,7 @@
 
     .pdf-empty strong {
       display: block;
-      color: #ddd;
+      color: var(--text-primary);
       font-weight: 500;
       font-size: 14px;
       margin-bottom: 4px;
@@ -874,7 +1036,7 @@
       flex: none;
       position: relative;
       background: #fff;
-      box-shadow: 0 6px 28px rgba(0, 0, 0, .55);
+      box-shadow: 0 6px 28px color-mix(in srgb, var(--shade) 55%, transparent);
       overflow: hidden;
       margin: 0 auto;
     }
@@ -899,7 +1061,7 @@
       background: #fff;
       color: #b33;
       font-size: 11px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, .45);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--shade) 45%, transparent);
     }
     .pdf-tab-page canvas { display: block; width: 100%; height: 100%; }
 
@@ -979,8 +1141,8 @@
       margin: -8px 0 0 -8px;
       border-radius: 50%;
       border: 2px solid var(--accent-bright);
-      background: rgba(200, 116, 42, .28);
-      box-shadow: 0 0 0 4px rgba(200, 116, 42, .15), 0 0 12px rgba(200, 116, 42, .5);
+      background: color-mix(in srgb, var(--accent) 28%, transparent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent);
       pointer-events: none;
       animation: markerPulse 1.4s ease-out infinite;
     }
@@ -1039,7 +1201,15 @@
       color: var(--text-primary);
     }
 
-    #problem-count { color: var(--log-error); font-size: 10px; }
+    #problem-count { font-size: 10px; }
+
+    /* What is left of the terminal while it is closed. */
+    #log-summary { display: none; align-items: center; gap: 14px; height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
+    #log-summary:hover { background: var(--bg-surface); color: var(--text-primary); }
+    #log-summary span { display: inline-flex; align-items: center; gap: 5px; }
+    #log-summary > .ak-icon { margin-right: -8px; }
+    .collapsed #log-summary { display: flex; }
+    .collapsed .log-tab { display: none; }
 
     .log-spacer { flex: 1; }
 
@@ -1079,16 +1249,17 @@
     .log-success { color: var(--log-ok); }
 
     /* ── Context menu ────────────────────────────────────────────────────── */
-    #context-menu {
+    #context-menu { display: none; }
+    #context-menu,
+    #more-menu {
       position: fixed;
-      display: none;
       z-index: 660; /* above the list of build files */
-      width: 150px;
+      width: 158px;
       padding: 4px;
-      background: #1e1e1e;
+      background: var(--bg-menu);
       border: 1px solid var(--border);
       border-radius: 6px;
-      box-shadow: 0 12px 32px #000b;
+      box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 73.3%, transparent);
     }
 
     .context-action {
@@ -1108,14 +1279,23 @@
     #context-menu.create-only [data-action="rename"],
     #context-menu.create-only [data-action="delete"] { display: none; }
 
+    #more-menu .context-action { display: flex; align-items: center; gap: 8px; }
+    #context-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; padding: 7px 5px 4px; border-top: 1px solid var(--border); }
+    #context-colors[hidden] { display: none; }
+    #context-colors button { height: 20px; border: 1px solid transparent; border-radius: 4px; background: var(--swatch, none); color: var(--text-muted); font: 13px/1 var(--font-ui); cursor: pointer; }
+    #context-colors button:hover, #context-colors button.current { border-color: var(--text-primary); }
+    #context-colors button:last-child { border-color: var(--border-strong); }
+
     /* ── Splash ──────────────────────────────────────────────────────────── */
     #splash {
       position: fixed;
       inset: 0;
+      width: var(--launch-width, auto);
+      height: var(--launch-height, auto);
       z-index: 9000;
       display: grid;
       place-items: center;
-      background: #121212;
+      background: var(--bg-base);
       overflow: hidden;
       opacity: 1;
       visibility: visible;
@@ -1128,7 +1308,7 @@
       width: min(760px, 82vw);
       height: min(760px, 82vw);
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(200, 116, 42, .16) 0%, rgba(200, 116, 42, .05) 38%, transparent 68%);
+      background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent) 0%, color-mix(in srgb, var(--accent) 5%, transparent) 38%, transparent 68%);
       filter: blur(12px);
       pointer-events: none;
     }
@@ -1154,7 +1334,7 @@
       width: min(590px, 74vw);
       max-height: 220px;
       object-fit: contain;
-      filter: drop-shadow(0 18px 40px rgba(0, 0, 0, .55));
+      filter: var(--logo-filter,) drop-shadow(0 18px 40px color-mix(in srgb, var(--shade) 55%, transparent));
     }
 
     .splash-tagline {
@@ -1171,7 +1351,7 @@
       height: 2px;
       border-radius: 2px;
       overflow: hidden;
-      background: #272727;
+      background: var(--bg-surface);
       opacity: 0;
       animation: fadeUp .5s ease .8s forwards;
     }
@@ -1195,7 +1375,7 @@
       align-items: center;
       justify-content: center;
       padding: 28px;
-      background: rgba(4, 4, 4, .66);
+      background: color-mix(in srgb, var(--shade) 66%, transparent);
       backdrop-filter: blur(4px);
       animation: overlayIn .16s ease-out;
     }
@@ -1205,10 +1385,10 @@
       max-height: 90vh;
       display: flex;
       flex-direction: column;
-      background: #151515;
-      border: 1px solid #343434;
+      background: var(--bg-dialog);
+      border: 1px solid var(--border-strong);
       border-radius: 10px;
-      box-shadow: 0 28px 90px rgba(0, 0, 0, .72);
+      box-shadow: 0 28px 90px color-mix(in srgb, var(--shade) 72%, transparent);
       overflow: hidden;
       animation: dialogIn .18s cubic-bezier(.2, .8, .3, 1);
     }
@@ -1223,7 +1403,7 @@
       gap: 10px;
       padding: 0 18px;
       border-bottom: 1px solid var(--border);
-      background: #171717;
+      background: var(--bg-dialog-bar);
     }
 
     .dialog-head h2 {
@@ -1267,7 +1447,7 @@
       gap: 8px;
       padding: 12px 18px;
       border-top: 1px solid var(--border);
-      background: #171717;
+      background: var(--bg-dialog-bar);
       flex-wrap: wrap;
     }
 
@@ -1289,33 +1469,33 @@
       white-space: nowrap;
     }
 
-    .btn:hover { background: var(--bg-surface); border-color: #4a4a4a; }
+    .btn:hover { background: var(--bg-surface); border-color: var(--border-hover); }
 
     .btn.primary {
-      background: #c8a965;
-      border-color: #c8a965;
-      color: #17130c;
+      background: var(--button);
+      border-color: var(--button);
+      color: var(--on-button);
       font-weight: 600;
     }
 
-    .btn.primary:hover { background: #dcbc77; border-color: #dcbc77; }
+    .btn.primary:hover { background: var(--button-hover); border-color: var(--button-hover); }
 
     .btn.secondary {
-      border-color: rgba(200, 169, 101, .55);
-      color: #c8a965;
+      border-color: color-mix(in srgb, var(--button-line) 55%, transparent);
+      color: var(--button-line);
     }
 
-    .btn.secondary:hover { background: rgba(200, 169, 101, .1); }
+    .btn.secondary:hover { background: color-mix(in srgb, var(--button-line) 10%, transparent); }
 
     .btn.tertiary {
       border-color: transparent;
-      color: #c8a965;
+      color: var(--button-line);
       padding: 0 8px;
     }
 
-    .btn.tertiary:hover { background: rgba(200, 169, 101, .08); }
+    .btn.tertiary:hover { background: color-mix(in srgb, var(--button-line) 8%, transparent); }
 
-    .btn.danger { color: var(--log-error); border-color: rgba(224, 85, 85, .4); }
+    .btn.danger { color: var(--log-error); border-color: color-mix(in srgb, var(--log-error) 40%, transparent); }
 
     .btn:disabled { opacity: .4; cursor: not-allowed; }
 
@@ -1363,7 +1543,7 @@
       gap: 3px;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: #1a1a1a;
+      background: var(--bg-field);
       color: var(--text-muted);
       font-size: 9px;
       cursor: pointer;
@@ -1376,7 +1556,7 @@
     .formula-cat .cat-preview {
       font-size: 17px;
       line-height: 1.1;
-      color: #e8e6e3;
+      color: var(--text-primary);
       min-height: 22px;
       display: grid;
       place-items: center;
@@ -1390,7 +1570,7 @@
       padding: 9px;
       border: 1px solid var(--border);
       border-radius: 7px;
-      background: #101010;
+      background: var(--bg-deep);
       max-height: 132px;
       overflow: auto;
     }
@@ -1409,8 +1589,8 @@
       padding: 0 8px;
       border: 1px solid var(--border-subtle);
       border-radius: 4px;
-      background: #1b1b1b;
-      color: #e8e6e3;
+      background: var(--bg-field);
+      color: var(--text-primary);
       font: 11px var(--font-mono);
       cursor: pointer;
       display: inline-flex;
@@ -1418,7 +1598,7 @@
       justify-content: center;
     }
 
-    .snippet-btn:hover { border-color: var(--accent); color: var(--accent-bright); background: #232323; }
+    .snippet-btn:hover { border-color: var(--accent); color: var(--accent-bright); background: var(--bg-surface); }
     .snippet-btn .katex { font-size: 1.05em; }
 
     .formula-input {
@@ -1427,27 +1607,27 @@
       resize: vertical;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: #0e0e0e;
-      color: #e8e6e3;
+      background: var(--bg-well);
+      color: var(--text-primary);
       padding: 11px 13px;
       font: 12.5px/1.6 var(--font-mono);
       outline: none;
     }
 
-    .formula-input:focus { border-color: rgba(200, 116, 42, .65); }
+    .formula-input:focus { border-color: color-mix(in srgb, var(--accent) 65%, transparent); }
 
     .formula-preview-box {
       margin-top: 11px;
       min-height: 150px;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: #0b0b0b;
+      background: var(--bg-well);
       padding: 18px;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: auto;
-      color: #f2eee5;
+      color: var(--text-primary);
     }
 
     .formula-preview-box .katex-display { margin: 0; }
@@ -1489,7 +1669,7 @@
       height: 28px;
       border: 1px solid var(--border);
       border-radius: 4px;
-      background: #1b1b1b;
+      background: var(--bg-field);
       color: var(--text-primary);
       padding: 0 7px;
       font-size: 11px;
@@ -1549,25 +1729,44 @@
       line-height: 1.5;
     }
 
+    .field[hidden] { display: none; }
     .hint.error { color: var(--log-error); }
     .btn[hidden] { display: none; }
 
     /* Table generator and symbol picker */
     .table-scroll { overflow: auto; max-height: 42vh; margin-bottom: 12px; }
-    .table-grid { border-collapse: collapse; width: 100%; }
-    .table-grid td { min-width: 96px; padding: 0; border: 1px solid var(--border); }
+    .table-grid { border-collapse: collapse; width: 100%; margin: 0 auto; }
+    .table-grid.sized { table-layout: fixed; }
+    .table-grid td { position: relative; min-width: 96px; padding: 0; border: 1px solid var(--border); }
+    .column-border {
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      right: -5px;
+      width: 9px;
+      height: var(--grid-height);
+      border: solid transparent;
+      border-width: 0 3px;
+      background: var(--border-strong) content-box;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    .column-border:hover,
+    .column-border:focus-visible,
+    .column-border.dragging { background-color: var(--accent); outline: none; }
+    .table-grid:not(.sized) .column-border { display: none; }
     .table-grid input,
     .table-grid select {
       width: 100%;
       height: 30px;
       padding: 0 8px;
       border: 0;
-      background: #101010;
+      background: var(--bg-deep);
       color: var(--text-primary);
       font-size: 12px;
       user-select: text;
     }
-    .table-grid select { height: 24px; background: #1b1b1b; color: var(--text-muted); font-size: 11px; }
+    .table-grid select { height: 24px; background: var(--bg-field); color: var(--text-muted); font-size: 11px; }
 
     .tool-panel { display: flex; flex-direction: column; }
     .tool-panel-body { overflow: auto; padding: 4px 12px 12px; }
@@ -1589,7 +1788,30 @@
     .build-file:hover { background: var(--bg-active); color: var(--text-primary); }
     .build-file span { overflow-wrap: anywhere; }
     #build-files .hint { padding: 8px 0 2px; }
-    #style-panel .snippet-btn { font-family: var(--font-ui); }
+    #font-panel .snippet-btn { font-family: var(--font-ui); font-size: 13px; }
+    .panel-choice {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: none;
+      color: var(--text-primary);
+      font-family: var(--font-ui);
+      text-align: left;
+      cursor: pointer;
+    }
+    .panel-choice:hover, .panel-choice:focus-visible { background: var(--bg-active); }
+    .panel-choice.current { border-color: var(--accent); }
+    .panel-choice code { color: var(--text-muted); font: 11px var(--font-mono); }
+    .panel-choice span { color: var(--text-muted); font-size: 12px; white-space: pre; }
+    #list-panel .panel-choice { font-size: 13px; }
+    #list-panel .hint { padding: 6px 8px 0; }
+    #title-panel, #list-panel { width: 300px; }
+    #title-panel .check-row { margin-top: 8px; }
     .color-btn { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: none; cursor: pointer; }
     .color-btn:hover { border-color: var(--text-primary); }
     .plot-text { min-height: 110px; }
@@ -1605,6 +1827,59 @@
 
     .about { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
     .about img { display: block; height: 34px; margin: 12px 0 10px; }
+
+    /* The logo is made for dark: turned around, its letters are dark and its X stays orange. */
+    #wordmark img,
+    .about img { filter: var(--logo-filter, none); }
+
+    /* Style, in Settings */
+    .styles { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+    .styles h4 { margin: 14px 0 8px; color: var(--text-muted); font: 500 12px var(--font-ui); }
+    .style-list { --ring: var(--accent-bright); display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .style-card { position: relative; display: grid; gap: 7px; color: var(--text-muted); font-size: 12px; text-align: center; cursor: pointer; }
+    .style-card:hover,
+    .style-card:has(:checked) { color: var(--text-primary); }
+    .style-card input { position: absolute; opacity: 0; pointer-events: none; }
+    /* A small AKTeX in the colors of that style. */
+    .style-preview {
+      display: grid;
+      grid-template: 13px 1fr / 22% 1fr 32%;
+      height: 82px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--bg-panel);
+    }
+    .style-card:hover input + span { border-color: var(--border-hover); }
+    .style-card :checked + span { outline: 2px solid var(--ring); outline-offset: 2px; }
+    .style-card :focus-visible + span { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+    .style-preview,
+    .window-preview { forced-color-adjust: none; }
+    .window-preview { display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-base); color: var(--text-primary); }
+    .window-preview b { width: 8px; height: 8px; border-radius: 50%; }
+    .window-preview.windows { justify-content: flex-end; gap: 9px; }
+    .preview-bar { grid-column: 1 / -1; padding: 4px 6px; border-bottom: 1px solid var(--border); background: var(--bg-base); }
+    .preview-bar::before { content: ''; display: block; width: 18px; height: 4px; border-radius: 2px; background: var(--accent); }
+    .preview-files,
+    .preview-code { display: grid; align-content: start; gap: 4px; padding: 8px 5px; }
+    .preview-files { border-right: 1px solid var(--border); }
+    .style-preview i { height: 2px; border-radius: 1px; background: var(--line); }
+    .preview-page { padding: 5px; background: var(--pdf-bg); }
+    .preview-page::before { content: ''; display: block; height: 100%; border-radius: 1px; background: #fff; }
+
+    /* Where to click when there is no LaTeX compiler. */
+    .btn.highlighted {
+      border-color: var(--accent-bright);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      animation: highlighted 1s ease-in-out 3;
+    }
+    @keyframes highlighted { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); } }
+
+    /* CodeMirror makes these for dark, so a light style has its own. */
+    [data-theme="daylight"] .cm-button { background: var(--bg-field); border-color: var(--border-strong); }
+    [data-theme="daylight"] .cm-button:active { background: var(--bg-active); }
+    [data-theme="daylight"] .cm-textfield { background: var(--bg-field); border-color: var(--border-strong); }
     .about-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
     .about pre {
       max-height: 240px;
@@ -1613,7 +1888,7 @@
       overflow: auto;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: #101010;
+      background: var(--bg-deep);
       font: 11px/1.5 var(--font-mono);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
@@ -1624,9 +1899,9 @@
     /* Image dialog */
     .image-drop {
       min-height: 210px;
-      border: 1px dashed #414141;
+      border: 1px dashed var(--border-strong);
       border-radius: 8px;
-      background: #101010;
+      background: var(--bg-deep);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1642,7 +1917,7 @@
     .image-drop:hover { border-color: var(--accent); color: var(--text-primary); }
     .image-drop .ak-icon { width: 30px; height: 30px; opacity: .6; }
     .image-drop img { max-width: 100%; max-height: 260px; object-fit: contain; display: block; }
-    .image-drop.has-image { border-style: solid; background: #0c0c0c; }
+    .image-drop.has-image { border-style: solid; background: var(--bg-well); }
 
     .image-meta {
       margin-top: 8px;
@@ -1653,7 +1928,7 @@
 
     code {
       color: var(--text-primary);
-      background: #242424;
+      background: var(--bg-surface);
       border-radius: 3px;
       padding: 1px 4px;
       font: 10.5px var(--font-mono);
@@ -1669,10 +1944,10 @@
       position: fixed;
       z-index: 650;
       width: min(440px, 90vw);
-      background: #161616;
-      border: 1px solid #3a3a3a;
+      background: var(--bg-dialog);
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
-      box-shadow: 0 18px 50px rgba(0, 0, 0, .65);
+      box-shadow: 0 18px 50px color-mix(in srgb, var(--shade) 65%, transparent);
       overflow: hidden;
       animation: dialogIn .14s ease-out;
     }
@@ -1690,7 +1965,7 @@
     }
 
     .formula-popover-head .dialog-close { width: 24px; height: 24px; margin-left: auto; }
-    .formula-popover-body { padding: 14px; display: flex; align-items: center; justify-content: center; min-height: 90px; overflow: auto; color: #f2eee5; }
+    .formula-popover-body { padding: 14px; display: flex; align-items: center; justify-content: center; min-height: 90px; overflow: auto; color: var(--text-primary); }
     .formula-popover-code { border-top: 1px solid var(--border); padding: 8px 12px; color: var(--text-dim); font: 10px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; max-height: 100px; overflow: auto; }
     .formula-popover-foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
 
@@ -1699,12 +1974,12 @@
       position: fixed;
       z-index: 700;
       pointer-events: none;
-      background: #161616;
-      border: 1px solid #3a3a3a;
+      background: var(--bg-dialog);
+      border: 1px solid var(--border-strong);
       border-radius: 7px;
-      box-shadow: 0 12px 34px rgba(0, 0, 0, .6);
+      box-shadow: 0 12px 34px color-mix(in srgb, var(--shade) 60%, transparent);
       padding: 9px 13px;
-      color: #f2eee5;
+      color: var(--text-primary);
       max-width: 560px;
       max-height: 220px;
       overflow: auto;
@@ -1726,14 +2001,14 @@
     }
 
     .toast {
-      background: #1d1d1d;
-      border: 1px solid #3a3a3a;
+      background: var(--bg-menu);
+      border: 1px solid var(--border-strong);
       border-left: 3px solid var(--accent);
       border-radius: 6px;
       padding: 9px 13px;
       color: var(--text-primary);
       font-size: 11.5px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+      box-shadow: 0 10px 30px color-mix(in srgb, var(--shade) 50%, transparent);
       animation: toastIn .18s ease-out;
       max-width: 360px;
     }
@@ -1779,9 +2054,9 @@
     }
 
     @keyframes markerPulse {
-      0% { box-shadow: 0 0 0 3px rgba(200, 116, 42, .25), 0 0 10px rgba(200, 116, 42, .4); }
-      70% { box-shadow: 0 0 0 10px rgba(200, 116, 42, 0), 0 0 16px rgba(200, 116, 42, .55); }
-      100% { box-shadow: 0 0 0 3px rgba(200, 116, 42, .25), 0 0 10px rgba(200, 116, 42, .4); }
+      0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent); }
+      70% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 55%, transparent); }
+      100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1800,11 +2075,11 @@
     ::-webkit-scrollbar-track { background: transparent; }
 
     ::-webkit-scrollbar-thumb {
-      background: #3a3a3a;
+      background: var(--border-strong);
       border-radius: 5px;
     }
 
-    ::-webkit-scrollbar-thumb:hover { background: #4a4a4a; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
   </style>
 </head>
 
@@ -1820,15 +2095,28 @@
   <div id="app">
     <header id="titlebar">
       <div class="traffic-lights">
-        <i class="traffic close" title="Close" role="button" aria-label="Close window"></i>
-        <i class="traffic min" title="Minimize" role="button" aria-label="Minimize window"></i>
-        <i class="traffic max" title="Maximize" role="button" aria-label="Maximize window"></i>
+        <i class="traffic close" data-window-button="close" title="Close" role="button" aria-label="Close window"></i>
+        <i class="traffic min" data-window-button="min" title="Minimize" role="button" aria-label="Minimize window"></i>
+        <i class="traffic max" data-window-button="max" title="Maximize" role="button" aria-label="Maximize window"></i>
       </div>
       <button id="wordmark" type="button" title="Projects" aria-label="Projects"><img src="logo.png" alt="" draggable="false" /></button>
       <span id="active-path">Untitled — AKTeX</span>
       <div class="titlebar-actions">
         <button class="icon-btn" id="btn-toggle-log-title" title="Show / hide log panel" aria-label="Show or hide log panel">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-terminal"></use></svg>
+        </button>
+      </div>
+      <!-- Drawn here, not from the icon sprite: they are there before the scripts run. -->
+      <div class="window-buttons">
+        <button type="button" data-window-button="min" title="Minimize" aria-label="Minimize window">
+          <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10"/></svg>
+        </button>
+        <button type="button" data-window-button="max" title="Maximize" aria-label="Maximize window">
+          <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="ak-icon when-normal" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>
+          <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="ak-icon when-maximized" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g><rect x="3.5" y="5.5" width="7" height="7" rx="1"/><path d="M5.5 3.5h5a2 2 0 0 1 2 2v5"/></g></svg>
+        </button>
+        <button type="button" data-window-button="close" title="Close" aria-label="Close window">
+          <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
         </button>
       </div>
     </header>
@@ -1859,14 +2147,11 @@
         <button class="tb-btn" id="btn-find" title="Find (Ctrl+F)">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-search"></use></svg><span>Find</span>
         </button>
-        <button class="tb-btn" id="btn-export-zip" title="Export ZIP">
-          <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-export"></use></svg><span>Export</span>
-        </button>
-        <button class="tb-btn" id="btn-import-zip" title="Import ZIP">
-          <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-import"></use></svg><span>Import</span>
-        </button>
         <button class="tb-btn" id="btn-settings" title="Settings" aria-label="Settings">
           <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-settings"></use></svg>
+        </button>
+        <button class="tb-btn" id="btn-more" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false">
+          <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-more"></use></svg>
         </button>
       </div>
       <div id="compiler-status">
@@ -1934,6 +2219,7 @@
         </div>
 
         <div class="code-toolbar" id="code-toolbar" role="toolbar" aria-label="LaTeX tools">
+          <div class="code-strip">
           <button class="code-tool" id="btn-editor-undo" data-tool="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-undo"></use></svg>
           </button>
@@ -1941,23 +2227,49 @@
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-redo"></use></svg>
           </button>
           <i class="code-sep"></i>
-          <button class="code-tool" data-tool="ai" title="AI assistant — coming in a future update" aria-label="AI assistant (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-ai"></use></svg>
+          <button class="code-tool menu" id="btn-title" data-tool="title" title="Title: section, subsection …" aria-label="Title: section, subsection …">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-heading"></use></svg><span>Title</span><svg class="ak-icon" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-chevron-down"></use></svg>
           </button>
-          <button class="code-tool" data-tool="magic" title="Magic tools — coming in a future update" aria-label="Magic tools (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-magic"></use></svg>
+          <button class="code-tool menu" id="btn-font" data-tool="font" title="Font and size of the selected text" aria-label="Font and size of the selected text">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-text-style"></use></svg><span>Font</span><svg class="ak-icon" width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-chevron-down"></use></svg>
           </button>
-          <button class="code-tool" data-tool="reference" title="Insert reference — coming in a future update" aria-label="Insert reference (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-reference"></use></svg>
+          <button class="code-tool" id="btn-bold" data-tool="bold" title="Bold" aria-label="Bold">
+            <b class="letter">A</b>
           </button>
+          <button class="code-tool" id="btn-italic" data-tool="italic" title="Italic" aria-label="Italic">
+            <i class="letter">A</i>
+          </button>
+          <button class="code-tool" id="btn-underline" data-tool="underline" title="Underline" aria-label="Underline">
+            <u class="letter">A</u>
+          </button>
+          <button class="code-tool" id="btn-color" data-tool="color" title="Text color" aria-label="Text color">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-text-color"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-highlight" data-tool="highlight" title="Highlight" aria-label="Highlight">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-highlight"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-list" data-tool="list" title="Insert list" aria-label="Insert list">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-outline"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-link" data-tool="link" title="Insert link" aria-label="Insert link">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-link"></use></svg>
+          </button>
+          <i class="code-sep"></i>
           <button class="code-tool" id="btn-formula-editor" data-tool="formula-editor" title="Formula editor" aria-label="Formula editor">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-formula"></use></svg>
           </button>
           <button class="code-tool" id="btn-formula-viewer" data-tool="formula-viewer" title="Formula viewer — select LaTeX, then click" aria-label="Formula viewer">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-formula-view"></use></svg>
           </button>
+          <button class="code-tool" id="btn-symbols" data-tool="symbols" title="Symbols" aria-label="Symbols">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-omega"></use></svg>
+          </button>
+          <i class="code-sep"></i>
           <button class="code-tool" id="btn-table" data-tool="table" title="Insert table" aria-label="Insert table">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-table"></use></svg>
+          </button>
+          <button class="code-tool" id="btn-image" data-tool="image" title="Insert image" aria-label="Insert image">
+            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-image"></use></svg>
           </button>
           <button class="code-tool" id="btn-plot" data-tool="plot" title="Insert plot" aria-label="Insert plot">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-plot"></use></svg>
@@ -1965,35 +2277,40 @@
           <button class="code-tool" id="btn-code" data-tool="code" title="Insert code" aria-label="Insert code">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-code"></use></svg>
           </button>
-          <button class="code-tool" id="btn-edit" data-tool="edit" title="Edit the table, plot, code, image or formula at the cursor" aria-label="Edit the table, plot, code, image or formula at the cursor">
+          <i class="code-sep"></i>
+          <button class="code-tool" id="btn-edit" data-tool="edit" title="Edit the table, plot, code, image, link or formula at the cursor" aria-label="Edit the table, plot, code, image, link or formula at the cursor">
             <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-edit"></use></svg>
           </button>
-          <button class="code-tool" id="btn-image" data-tool="image" title="Insert image" aria-label="Insert image">
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-image"></use></svg>
-          </button>
-          <button class="code-tool" id="btn-symbols" data-tool="symbols" title="Symbols" aria-label="Symbols">
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-omega"></use></svg>
-          </button>
-          <button class="code-tool" id="btn-style" data-tool="style" title="Styles and colors" aria-label="Styles and colors">
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-text-style"></use></svg>
-          </button>
-          <button class="code-tool" data-tool="settings" title="Editor settings — coming in a future update" aria-label="Editor settings (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-settings"></use></svg>
-          </button>
           <div class="code-spacer"></div>
-          <button class="code-tool" data-tool="back" title="Navigate back — coming in a future update" aria-label="Navigate back (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-arrow-left"></use></svg>
-          </button>
-          <button class="code-tool" data-tool="forward" title="Navigate forward — coming in a future update" aria-label="Navigate forward (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-arrow-right"></use></svg>
-          </button>
-          <button class="code-tool" data-tool="more" title="More tools — coming in a future update" aria-label="More tools (coming soon)" disabled>
-            <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-more"></use></svg>
-          </button>
+          <!-- Not built yet. Move a button out of here once its tool works. -->
+          <div id="unfinished-tools" hidden>
+            <button class="code-tool" data-tool="ai" title="AI assistant — coming in a future update" aria-label="AI assistant (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-ai"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="magic" title="Magic tools — coming in a future update" aria-label="Magic tools (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-magic"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="reference" title="Insert reference — coming in a future update" aria-label="Insert reference (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-reference"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="settings" title="Editor settings — coming in a future update" aria-label="Editor settings (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-settings"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="back" title="Navigate back — coming in a future update" aria-label="Navigate back (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-arrow-left"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="forward" title="Navigate forward — coming in a future update" aria-label="Navigate forward (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-arrow-right"></use></svg>
+            </button>
+            <button class="code-tool" data-tool="more" title="More tools — coming in a future update" aria-label="More tools (coming soon)" disabled>
+              <svg class="ak-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-more"></use></svg>
+            </button>
+          </div>
           <button class="code-tool sync" id="btn-code-to-pdf" data-tool="sync" title="Sync selection to PDF — select text, then click" aria-label="Sync selection to PDF">
             <svg class="ak-icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-sync-code"></use></svg>
             <span>To PDF</span>
           </button>
+          </div>
         </div>
 
         <div id="editor"></div>
@@ -2039,10 +2356,11 @@
       </section>
     </main>
 
-    <div class="splitter horizontal" id="log-splitter" role="separator" tabindex="0" aria-label="Resize log panel"></div>
+    <div class="splitter horizontal hidden" id="log-splitter" role="separator" tabindex="0" aria-label="Resize log panel"></div>
 
-    <section id="log-panel">
+    <section id="log-panel" class="collapsed">
       <div class="log-tabs">
+        <button type="button" id="log-summary" title="Open the terminal"></button>
         <button class="log-tab active" data-log="output">Output</button>
         <button class="log-tab" data-log="problems">Problems <span id="problem-count"></span></button>
         <span class="log-spacer"></span>
@@ -2062,6 +2380,17 @@
     <button class="context-action" data-action="new-folder">New Folder</button>
     <button class="context-action" data-action="rename">Rename</button>
     <button class="context-action danger" data-action="delete">Delete</button>
+    <div id="context-colors" role="group" aria-label="Color"></div>
+  </div>
+
+  <!-- Less used actions of the top bar. -->
+  <div id="more-menu" role="menu" aria-label="More" hidden>
+    <button class="context-action" id="btn-import-zip" role="menuitem">
+      <svg class="ak-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-import"></use></svg>Import ZIP…
+    </button>
+    <button class="context-action" id="btn-export-zip" role="menuitem">
+      <svg class="ak-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><use href="#ak-icon-export"></use></svg>Export as ZIP…
+    </button>
   </div>
 
   <div id="overlay-root"></div>

@@ -8,6 +8,7 @@ import {
   getEditorSelection,
   getLineText,
   getOffsetAtCoords,
+  getSelectionRange,
   initEditor,
   insertBlockAtCursor,
   insertQuietly,
@@ -24,7 +25,11 @@ import {
 } from './editor/editor';
 import { Formula, MathRange, findFirstMath, findMathAt, formulaFromSelection, isInMath, parseDelimited } from './editor/math';
 import { TexFile, findDocument, isDocument } from './editor/documents';
-import { InsertionKind, findInsertion } from './editor/insertions';
+import { changeHeading, hasChapters, headingAt } from './editor/headings';
+import { InsertionKind, findInsertion, typedText } from './editor/insertions';
+import { findLink } from './editor/links';
+import { addItem, makeList } from './editor/lists';
+import { TextEdit, braceDepth, whyNotText } from './editor/places';
 import { documentClass, documentStart, missingPackages, packageLines, readPreamble } from './editor/packages';
 import {
   clearSyncMarker,
@@ -48,8 +53,8 @@ import {
 import { escapeHtml, toast } from './ui/toast';
 import { icon, installIconSprite } from './ui/icons';
 import { initSplash } from './ui/splash';
-import { initLayout, persistOutlineCollapsed, restoreCollapsedState } from './ui/layout';
-import { initLogPanel, openLog, setLogTab } from './ui/logpanel';
+import { initLayout, persistOutlineCollapsed, restoreOutlineCollapsed } from './ui/layout';
+import { addLog, clearLog, hasLogLink, initLogPanel, LogType, openLog, problemCount, setLogTab } from './ui/logpanel';
 import { OutlineEntry, buildProjectOutline, renderOutline, wireOutlineSelection } from './ui/outline';
 import { hideFormulaHover, openFormulaEditor, openFormulaViewer, showFormulaHover } from './ui/formula';
 import { openImageInserter } from './ui/image-insert';
@@ -60,7 +65,11 @@ import { openTableGenerator } from './ui/table-insert';
 import { openPlotGenerator } from './ui/plot-insert';
 import { openCodeGenerator } from './ui/code-insert';
 import { toggleBuildFiles } from './ui/build-files';
-import { TextStyle, around, toggleStylePanel } from './ui/text-style';
+import { BOLD, ITALIC, TextStyle, UNDERLINE, restyle, toggleColorPanel, toggleFontPanel, toggleHighlightPanel } from './ui/text-style';
+import { toggleTitlePanel } from './ui/titles';
+import { toggleListPanel } from './ui/lists';
+import { openLinkInserter } from './ui/link-insert';
+import { TREE_COLORS, moveTreeColors, setTreeColor, treeColor } from './ui/tree-colors';
 import { toggleSymbolPicker } from './ui/symbols';
 import {
   FileNode,
@@ -84,10 +93,10 @@ import { NamePromptOptions, askName } from './ui/name-prompt';
 import { KnownProject, renderProjects } from './ui/home';
 import { openSettings } from './ui/settings';
 
-type LogType = 'info' | 'error' | 'warning';
 
 interface ProjectPayload { path: string; files: FileNode[]; mainFile: string | null; }
 interface AboutDetails { version: string; windows: string; compiler: string; }
+interface Look { style: string | null; windowButtons: string | null; }
 interface CompilerStatus { available: boolean; label: string; directory: string | null; chosen: string | null; warning: string | null; }
 type CreateResult = { path: string } | { error: string };
 type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
@@ -97,7 +106,7 @@ interface ImageImportResult { absolutePath: string; relativePath: string; }
 interface AKTeXApi {
   compile(mainFile: string): void;
   stopCompile(): void;
-  onCompileLog(callback: (line: string, type: LogType) => void): void;
+  onCompileLog(callback: (line: string, type: LogType, run?: number) => void): void;
   onCompileDone(callback: (pdfPath: string | null, success: boolean) => void): void;
   onCompilerStatus(callback: (status: CompilerStatus) => void): void;
   getCompilerStatus(): Promise<CompilerStatus>;
@@ -106,6 +115,7 @@ interface AKTeXApi {
   syncToPdf(pdfPath: string, file: string, startLine: number, startCh: number, endLine: number, endCh: number): void;
   syncToEditor(pdfPath: string, page: number, x: number, y: number): void;
   onSyncToEditor(callback: (file: string, line: number) => void): void;
+  onProblem(callback: (message: string) => void): void;
   onSyncTexFailed(callback: (message: string) => void): void;
   onPdfPosition(callback: (position: PdfSyncPosition) => void): void;
   openProject(directory?: string): Promise<ProjectPayload | null>;
@@ -127,21 +137,24 @@ interface AKTeXApi {
   importImage(sourcePath: string, projectPath: string | null, documentFolder: string | null): Promise<ImageImportResult | null>;
   exportZip(): Promise<boolean>;
   importZip(): Promise<ProjectPayload | null>;
-  openCompilerHelp(): void;
+  getLook(): Look & { isMaximized: boolean };
+  setLook(change: Partial<Look>): Promise<void>;
+  openCompilerSite(name: 'miktex' | 'texlive'): void;
   aboutDetails(): Promise<AboutDetails>;
   readLicense(name: 'aktex' | 'packages'): Promise<string>;
   reportProblem(): Promise<void>;
   closeWindow(): void;
   minimizeWindow(): void;
   maximizeWindow(): void;
+  onMaximized(callback: (isMaximized: boolean) => void): void;
 }
 declare global { interface Window { aktext: AKTeXApi; } }
 
 const editorElement = required<HTMLElement>('editor');
 const treeContent = required<HTMLElement>('tree-content');
 const outlineContent = required<HTMLElement>('outline-content');
-const logScroll = required<HTMLElement>('log-scroll');
 const contextMenu = required<HTMLElement>('context-menu');
+const moreMenu = required<HTMLElement>('more-menu');
 const home = required<HTMLElement>('home');
 
 let editor: EditorView;
@@ -154,11 +167,12 @@ let compiledProject: string | null = null;
 let stopRequested = false;
 /** Why AKTeX uses another compiler than expected, or null. */
 let compilerWarning: string | null = null;
+let hasCompiler = true; // until the search ends
+let compilerLabel = '';
 let suppressSave = false;
 let saveTimer: number | null = null;
 let outlineTimer: number | null = null;
 let outlineEntries: OutlineEntry[] = [];
-let errors = 0;
 let contextFile: FileNode | null = null;
 let pendingPdfTarget: { page: number; x: number; y: number } | null = null;
 let pendingSyncText: string | null = null;
@@ -170,6 +184,8 @@ const fileContents = new Map<string, string>();
 const onDisk = new Map<string, string>();
 /** Files with edits that are not on disk yet. */
 const unsaved = new Set<string>();
+/** What was said about each file that could not be saved. Old news once it is not in `unsaved`. */
+const failedSaves = new Map<string, string>();
 /** Open files that are not UTF-8: saving them would damage their accents. */
 const readOnly = new Set<string>();
 let saving: Promise<void> = Promise.resolve();
@@ -184,38 +200,26 @@ function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
-function timestamp(): string {
-  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
 function messageFor(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 // ── Logging ──────────────────────────────────────────────────────────────────
 
-function addLog(line: string, type: LogType = 'info'): void {
-  if (type === 'error') errors += 1;
-  const row = document.createElement('div');
-  row.className = 'log-line';
-  const time = document.createElement('time');
-  time.className = 'timestamp';
-  time.textContent = timestamp();
-  const message = document.createElement('span');
-  message.className = `log-${type}`;
-  message.textContent = line;
-  row.dataset.type = type;
-  row.append(time, message);
-  logScroll.appendChild(row);
-  logScroll.scrollTop = logScroll.scrollHeight;
-  required<HTMLElement>('problem-count').textContent = errors ? `(${errors})` : '';
-  if (type === 'error') openLog();
+/** An empty log, with what is still wrong outside the compile. */
+function restartLog(): void {
+  clearLog();
+  failedSaves.forEach((message, filePath) => { if (unsaved.has(filePath)) addLog(message, 'error'); });
 }
 
-function clearLog(): void {
-  logScroll.replaceChildren();
-  errors = 0;
-  required<HTMLElement>('problem-count').textContent = '';
+function logMissingCompiler(): void {
+  if (!hasLogLink()) {
+    addLog('No LaTeX compiler was found, so AKTeX cannot make a PDF.', 'error', { link: {
+      text: 'Click here to get one.',
+      onClick: () => openSettings({ getCompiler: true }),
+    } });
+  }
+  openLog();
 }
 
 // ── Tabs and file tree ───────────────────────────────────────────────────────
@@ -419,11 +423,15 @@ function saveFile(filePath: string): Promise<void> {
     if (content === undefined || !unsaved.delete(filePath)) return;
     try {
       const otherVersion = await window.aktext.saveFile(filePath, content, onDisk.get(filePath) ?? '');
+      failedSaves.delete(filePath);
       if (otherVersion === null) onDisk.set(filePath, content);
       else showDiskVersion(filePath, otherVersion);
     } catch (error) {
       unsaved.add(filePath);
-      addLog(`Could not save ${fileName(filePath)}: ${messageFor(error)}`, 'error');
+      const message = `Could not save ${fileName(filePath)}: ${messageFor(error)}`;
+      toast(message, 'error', 8000);
+      if (!failedSaves.has(filePath)) addLog(message, 'error'); // stays in the bar at the bottom
+      failedSaves.set(filePath, message);
     }
   });
   return saving;
@@ -536,8 +544,7 @@ function refreshOutlineDebounced(): void {
 }
 
 function initOutline(): void {
-  const state = restoreCollapsedState();
-  setOutlineCollapsed(state.outline, false);
+  setOutlineCollapsed(restoreOutlineCollapsed(), false);
   const collapse = document.getElementById('btn-outline-collapse');
   collapse?.addEventListener('click', () => setOutlineCollapsed(!outlineCollapsed()));
   wireOutlineSelection(outlineContent, (entry) => { void selectOutlineEntry(entry); });
@@ -562,7 +569,9 @@ async function acceptProject(payload: ProjectPayload): Promise<void> {
   readOnly.clear();
   resetFileTree();
   refreshTree();
+  restartLog();
   addLog(`Opened project: ${payload.path}`);
+  if (!hasCompiler) logMissingCompiler();
   // First, because the main file may not open: nothing of the previous project may stay.
   showText(payload.mainFile ? '% Choose a file in the project tree.\n' : '% Create a main.tex file to begin.\n');
   setActivePath(`${fileName(payload.path)} — AKTeX`);
@@ -586,7 +595,7 @@ async function openProject(directory?: string): Promise<void> {
     if (payload) await acceptProject(payload);
   } catch (error) {
     toast(`Could not open ${directory ?? 'the project'}. It may have been moved or deleted.`, 'error', 6000);
-    addLog(`Could not open the project: ${messageFor(error)}`, 'error');
+    toast(`Could not open the project: ${messageFor(error)}`, 'error', 8000);
   }
 }
 
@@ -651,7 +660,7 @@ async function refreshProject(): Promise<void> {
     refreshTree();
     await refreshDocument();
   } catch (error) {
-    addLog(`Could not refresh the project tree: ${messageFor(error)}`, 'error');
+    toast(`Could not refresh the project tree: ${messageFor(error)}`, 'error', 6000);
   }
 }
 
@@ -699,18 +708,18 @@ async function compileDocument(chosen?: FileNode): Promise<void> {
   const mainFile = chosen ? documentFor(chosen.path, await readSources(), chosen.isDirectory) : activeDocument;
   if (!mainFile) {
     compileButton.disabled = false;
-    addLog(project ? 'This project has no LaTeX document yet. Create a .tex file to compile.' : 'Open a project before compiling.', 'error');
+    toast(project ? 'This project has no LaTeX document yet. Create a .tex file to compile.' : 'Open a project before compiling.', 'error', 6000);
     return;
   }
   // Show what is compiled, so the next Compile is for the same document.
   if (chosen && mainFile !== activeDocument) await openFile(mainFile);
-  clearLog();
-  openLog();
+  restartLog();
   setLogTab('output');
-  if (chosen?.isDirectory && !isWithin(mainFile, chosen.path)) addLog(`${chosen.name} has no document of its own, so AKTeX compiles the one it belongs to.`);
+  if (chosen?.isDirectory && !isWithin(mainFile, chosen.path)) toast(`${chosen.name} has no document of its own, so AKTeX compiles the one it belongs to.`, 'info', 6000);
   addLog(`Compiling ${relativeName(mainFile)}…`);
   if (compilerWarning) addLog(compilerWarning, 'warning'); // may explain an error below
   required<HTMLButtonElement>('btn-stop').disabled = false;
+  required<HTMLElement>('compiler-label').textContent = 'Compiling…';
   compiledProject = project?.path ?? null;
   stopRequested = false;
   window.aktext.compile(mainFile);
@@ -724,7 +733,7 @@ async function showPdf(pdfPath: string): Promise<void> {
     updatePdfInfo(state);
     updateSyncButtons();
   } catch (error) {
-    addLog(`Could not load PDF preview: ${messageFor(error)}`, 'error');
+    toast(`Could not load PDF preview: ${messageFor(error)}`, 'error', 8000);
   }
 }
 
@@ -821,8 +830,9 @@ function handlePdfDoubleClick(page: number, x: number, y: number): void {
 
 // ── Context menu ─────────────────────────────────────────────────────────────
 
-function showContextMenu(x: number, y: number, node: FileNode, createOnly = false): void {
+function showContextMenu(x: number, y: number, node: FileNode, { createOnly = false, withColors = false } = {}): void {
   contextFile = node;
+  showMoreMenu(false);
   // The project folder itself cannot be renamed or deleted from here.
   contextMenu.classList.toggle('create-only', createOnly || node.path === project?.path);
   const compile = contextMenu.querySelector<HTMLButtonElement>('[data-action="compile"]');
@@ -830,9 +840,43 @@ function showContextMenu(x: number, y: number, node: FileNode, createOnly = fals
     compile.hidden = createOnly || !(node.isDirectory || isTex(node.name));
     compile.textContent = node.isDirectory ? 'Compile Folder' : 'Compile';
   }
-  contextMenu.style.left = `${x}px`;
-  contextMenu.style.top = `${y}px`;
+  showContextColors(withColors ? node.path : null);
   contextMenu.style.display = 'block';
+  contextMenu.style.left = `${Math.min(x, window.innerWidth - contextMenu.offsetWidth - 8)}px`;
+  contextMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - contextMenu.offsetHeight - 8))}px`;
+}
+
+/** The ⋯ menu at the top. */
+function showMoreMenu(isShown: boolean): void {
+  const button = required<HTMLElement>('btn-more');
+  moreMenu.hidden = !isShown;
+  button.setAttribute('aria-expanded', String(isShown));
+  if (!isShown) return;
+  const { left, bottom } = button.getBoundingClientRect();
+  moreMenu.style.left = `${Math.min(left, window.innerWidth - moreMenu.offsetWidth - 8)}px`;
+  moreMenu.style.top = `${bottom + 4}px`;
+  moreMenu.querySelector('button')?.focus();
+}
+
+/** The colors for a file or folder in the tree, or none for null. */
+function showContextColors(filePath: string | null): void {
+  const row = required<HTMLElement>('context-colors');
+  row.hidden = filePath === null;
+  if (filePath === null) return;
+  row.replaceChildren(...[...Object.keys(TREE_COLORS), null].map((name) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = name ?? 'No color';
+    button.setAttribute('aria-label', button.title);
+    if (name) button.style.setProperty('--swatch', TREE_COLORS[name]);
+    else button.textContent = '×';
+    button.classList.toggle('current', name !== null && treeColor(filePath) === TREE_COLORS[name]);
+    button.addEventListener('click', () => {
+      setTreeColor(filePath, name);
+      refreshTree();
+    });
+    return button;
+  }));
 }
 
 function hideContextMenu(): void {
@@ -856,6 +900,7 @@ async function executeContextAction(action: string): Promise<void> {
 async function deleteEntry(node: FileNode): Promise<void> {
   try {
     if (!await window.aktext.deleteFile(node.path)) return;
+    moveTreeColors(node.path, null);
     for (const filePath of openFiles.filter((open) => isWithin(open, node.path))) {
       unsaved.delete(filePath); // closing its tab must not write it back
       await closeFile(filePath);
@@ -914,6 +959,7 @@ function moveOpenFiles(from: string, to: string): void {
   if (activeDocument) activeDocument = moved(activeDocument);
   if (activePdf) activePdf = moved(activePdf);
   movePdfTab(moved);
+  moveTreeColors(from, to);
 }
 
 async function renameEntry(node: FileNode): Promise<void> {
@@ -991,7 +1037,7 @@ function ensurePackages(latex: string): void {
   // In turn with the saves, because this may write the main file.
   saving = saving.then(async () => {
     // Never fails the chain: the saves after it would stop too.
-    await refreshDocument().catch((error) => addLog(`Could not look for the document again: ${messageFor(error)}`, 'error'));
+    await refreshDocument().catch((error) => toast(`Could not look for the document again: ${messageFor(error)}`, 'error', 6000));
     const text = getEditorContent();
     const main = activeDocument;
     const ownClass = activeFile && documentStart(text) !== null ? documentClass(text) : null;
@@ -1030,7 +1076,9 @@ async function addPackages(filePath: string, latex: string): Promise<void> {
         unsaved.delete(filePath);
       }
     }
-    addLog(`Added ${names.map((name) => `\\usepackage{${name}}`).join(' and ')} to ${fileName(filePath)}.`);
+    const added = `Added ${names.map((name) => `\\usepackage{${name}}`).join(' and ')} to ${fileName(filePath)}.`;
+    addLog(added);
+    toast(added);
   } catch (error) {
     toast(`Could not add ${names.join(', ') || 'the package'} to ${fileName(filePath)}: ${messageFor(error)}.`, 'error', 6000);
   }
@@ -1059,7 +1107,8 @@ function applyStyle(style: TextStyle): void {
     const isWhole = braces.every((brace) => (depth += brace === '{' ? 1 : -1) >= 0) && depth === 0;
     const inMath = isInMath(text, from);
     const before = text.slice(Math.max(0, from - 40), from);
-    const cutsCommand = (/\\[a-zA-Z]+$/.test(selected) && /^(?:[a-zA-Z*]|\s*[[{])/.test(text.slice(to, to + 20)))
+    const cutsCommand = /(?<!\\)(?:\\\\)*\\$/.test(selected) // a lone backslash would hide the closing brace
+      || (/\\[a-zA-Z]+$/.test(selected) && /^(?:[a-zA-Z*]|\s*[[{])/.test(text.slice(to, to + 20)))
       || (/\\[a-zA-Z]+$/.test(before) && /^[a-zA-Z]/.test(selected));
     if (!isWhole || cutsCommand || inMath !== isInMath(text, to)) return null;
     const count = (command: string): number => selected.split(`\\${command}{`).length;
@@ -1067,16 +1116,89 @@ function applyStyle(style: TextStyle): void {
       problem = 'Select less: text without &, \\\\, \\item, \\verb or half of a \\begin…\\end.';
       return null;
     }
-    const result = around(style, selected, inMath);
-    if (typeof result === 'string') {
-      problem = result;
-      return null;
-    }
-    // x^\textcolor{red}{2} needs braces of its own.
-    return inMath && /[\^_]\s*$/.test(before) ? { before: `{${result.before}`, after: `${result.after}}` } : result;
+    const result = restyle(style, text, from, to, (offset) => isInMath(text, offset));
+    if (typeof result !== 'string') return result;
+    problem = result;
+    return null;
   });
   if (done) ensurePackages(style.command ?? '');
   else toast(problem, 'error');
+}
+
+/** The class of the document that the file in front belongs to, or null when it is not known. */
+async function activeClass(): Promise<string | null> {
+  const main = activeDocument ?? activeFile;
+  return documentClass(main ? await currentText(main).catch(() => '') : getEditorContent());
+}
+
+/** `added` is LaTeX in the edit that may need a package. */
+function applyEdit(edit: TextEdit | string, added = ''): void {
+  if (typeof edit === 'string') toast(edit);
+  else {
+    replaceText(edit.from, edit.to, edit.text, edit.cursor);
+    ensurePackages(added);
+  }
+  editor.focus();
+}
+
+async function chooseList(anchor: HTMLElement): Promise<void> {
+  const isBeamer = await activeClass() === 'beamer';
+  const item = addItem(getEditorContent(), getCursorOffset());
+  toggleListPanel(anchor, {
+    onAddItem: item && (() => applyEdit(addItem(getEditorContent(), getCursorOffset()) ?? 'Put the cursor in a list first.')),
+    onChoose: (kind) => {
+      const { from, to } = getSelectionRange();
+      applyEdit(makeList(getEditorContent(), from, to, kind, isBeamer), kind === 'tasks' ? '\\square' : '');
+    },
+  });
+}
+
+/** Makes the selected words a link, or adds one at the cursor. In a link, changes that one. */
+function insertLink(): void {
+  const text = getEditorContent();
+  const { from, to } = getSelectionRange();
+  const link = findLink(text, from);
+  if (link && (from === to || from < link.to)) {
+    editInsertion(from);
+    return;
+  }
+  const selected = text.slice(from, to);
+  const words = selected.trim();
+  const problem = whyNotText(text, from) ?? whyNotText(text, to)
+    ?? (/\n[ \t]*\n|(?<!\\)[&%]|\\(?:\\|(?:begin|end|item|label|caption|href|url|(?:sub){0,2}section|chapter)(?![a-zA-Z]))/.test(words) || braceDepth(words) !== 0
+      ? 'Select only the words to click on.' : null);
+  if (problem) {
+    toast(problem);
+    return;
+  }
+  const [before, after] = words ? [selected.slice(0, selected.indexOf(words)), selected.slice(selected.indexOf(words) + words.length)] : ['', selected];
+  openLinkInserter({
+    onInsert: (latex) => {
+      insertTextAtCursor(before + latex + after);
+      ensurePackages(latex);
+    },
+  }, typedText(words.replace(/\s+/g, ' ')));
+}
+
+async function chooseTitle(anchor: HTMLElement): Promise<void> {
+  // A main file that cannot be read only hides “Chapter”.
+  const withChapters = hasChapters(await activeClass());
+  const { from, to } = getSelectionRange();
+  toggleTitlePanel(anchor, {
+    current: headingAt(getEditorContent(), from, to),
+    withChapters,
+    onChoose: (command, isNumbered) => {
+      const range = getSelectionRange();
+      const edit = changeHeading(getEditorContent(), range.from, range.to, command, isNumbered);
+      if (typeof edit === 'string') toast(edit);
+      else {
+        const short = headingAt(getEditorContent(), range.from, range.to)?.short;
+        replaceText(edit.from, edit.to, edit.text, edit.cursor);
+        if (short && !edit.text.includes(short)) toast(`The short title ${short} was removed: LaTeX only has it for numbered titles.`, 'info', 6000);
+      }
+      editor.focus();
+    },
+  });
 }
 
 function openInsertImage(target: InsertTarget): void {
@@ -1099,14 +1221,14 @@ const INSERT_TOOLS: Record<InsertionKind, (target: InsertTarget) => void> = {
 };
 
 /** Opens what is at the cursor again in the tool that made it. */
-function editInsertion(): void {
+function editInsertion(offset = getCursorOffset()): void {
   const text = getEditorContent();
-  const offset = getCursorOffset();
-  const block = findInsertion(text, offset);
+  const link = findLink(text, offset); // also inside a table or a caption
+  const block = link ? null : findInsertion(text, offset);
   // Also right after a formula, where the cursor is once it is inserted.
-  const range = block ?? findMathAt(text, offset) ?? findMathAt(text, text.slice(0, offset).replace(/\n$/, '').length - 1);
+  const range = link ?? block ?? findMathAt(text, offset) ?? findMathAt(text, text.slice(0, offset).replace(/\n$/, '').length - 1);
   if (!range) {
-    toast('Put the cursor in a table, plot, code box, image or formula first.');
+    toast('Put the cursor in a table, plot, code box, image, link or formula first.');
     return;
   }
   const original = text.slice(range.from, range.to);
@@ -1124,7 +1246,8 @@ function editInsertion(): void {
       ensurePackages(latex);
     },
   };
-  if (block) INSERT_TOOLS[block.kind](target);
+  if (link) openLinkInserter(target);
+  else if (block) INSERT_TOOLS[block.kind](target);
   else openFormulaEditor(target);
 }
 
@@ -1135,7 +1258,7 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-import-zip').addEventListener('click', () => { void importProject(); });
   required<HTMLButtonElement>('btn-export-zip').addEventListener('click', () => {
     void window.aktext.exportZip().then((exported) => {
-      if (exported) addLog('Project exported as a ZIP archive.', 'info');
+      if (exported) toast('Project exported as a ZIP archive.');
     });
   });
   required<HTMLButtonElement>('btn-save').addEventListener('click', () => { void saveActiveFile(); });
@@ -1170,10 +1293,10 @@ function wireUi(): void {
     }
     event.stopPropagation(); // the document's click handler closes the menu
     const button = addButton.getBoundingClientRect();
-    showContextMenu(button.left, button.bottom + 4, { name: fileName(folder), path: folder, isDirectory: true }, true);
+    showContextMenu(button.left, button.bottom + 4, { name: fileName(folder), path: folder, isDirectory: true }, { createOnly: true });
   });
   required<HTMLButtonElement>('btn-find').addEventListener('click', () => openFind());
-  required<HTMLButtonElement>('btn-settings').addEventListener('click', openSettings);
+  required<HTMLButtonElement>('btn-settings').addEventListener('click', () => openSettings());
   required<HTMLButtonElement>('wordmark').addEventListener('click', () => { void toggleHome(); });
   required<HTMLButtonElement>('btn-home-open').addEventListener('click', () => { void openProject(); });
   required<HTMLButtonElement>('btn-home-new').addEventListener('click', () => { void createProject(); });
@@ -1201,17 +1324,39 @@ function wireUi(): void {
   required<HTMLButtonElement>('btn-table').addEventListener('click', () => openTableGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-plot').addEventListener('click', () => openPlotGenerator({ onInsert: insertGenerated }));
   required<HTMLButtonElement>('btn-code').addEventListener('click', () => openCodeGenerator({ onInsert: insertGenerated }));
-  required<HTMLButtonElement>('btn-edit').addEventListener('click', editInsertion);
-  required<HTMLButtonElement>('btn-style').addEventListener('click', (event) => {
-    toggleStylePanel(event.currentTarget as HTMLElement, applyStyle);
-  });
+  required<HTMLButtonElement>('btn-edit').addEventListener('click', () => editInsertion());
+  for (const [id, style] of [['btn-bold', BOLD], ['btn-italic', ITALIC], ['btn-underline', UNDERLINE]] as const) {
+    required<HTMLButtonElement>(id).addEventListener('click', () => applyStyle(style));
+  }
+  for (const [id, toggle] of [['btn-font', toggleFontPanel], ['btn-color', toggleColorPanel], ['btn-highlight', toggleHighlightPanel]] as const) {
+    const button = required<HTMLButtonElement>(id);
+    button.addEventListener('click', () => toggle(button, applyStyle));
+  }
+  const title = required<HTMLButtonElement>('btn-title');
+  title.addEventListener('click', () => { void chooseTitle(title); });
+  const list = required<HTMLButtonElement>('btn-list');
+  list.addEventListener('click', () => { void chooseList(list); });
+  required<HTMLButtonElement>('btn-link').addEventListener('click', insertLink);
   required<HTMLButtonElement>('btn-symbols').addEventListener('click', (event) => {
     toggleSymbolPicker(event.currentTarget as HTMLElement, insertSymbol);
   });
 
-  document.querySelector('.traffic.close')?.addEventListener('click', () => window.aktext.closeWindow());
-  document.querySelector('.traffic.min')?.addEventListener('click', () => window.aktext.minimizeWindow());
-  document.querySelector('.traffic.max')?.addEventListener('click', () => window.aktext.maximizeWindow());
+  // Both sets of window buttons are in the page; the style shows one of them.
+  const onWindowButton = (name: string, action: () => void): void =>
+    document.querySelectorAll(`[data-window-button="${name}"]`).forEach((button) => {
+      button.addEventListener('click', action);
+      button.addEventListener('mousedown', (event) => event.preventDefault()); // the text keeps the focus
+    });
+  onWindowButton('close', () => window.aktext.closeWindow());
+  onWindowButton('min', () => window.aktext.minimizeWindow());
+  onWindowButton('max', () => window.aktext.maximizeWindow());
+  window.aktext.onMaximized((isMaximized) => {
+    document.documentElement.toggleAttribute('data-maximized', isMaximized);
+    document.querySelectorAll<HTMLElement>('[data-window-button="max"]').forEach((button) => {
+      button.title = isMaximized ? 'Restore' : 'Maximize';
+      button.setAttribute('aria-label', `${button.title} window`);
+    });
+  });
 
   contextMenu.addEventListener('click', (event) => {
     const target = event.target;
@@ -1219,6 +1364,11 @@ function wireUi(): void {
   });
 
   document.addEventListener('click', hideContextMenu);
+
+  const more = required<HTMLButtonElement>('btn-more');
+  // Any other click closes it, also one on its own items.
+  document.addEventListener('click', (event) => showMoreMenu(more.contains(event.target as Node) && moreMenu.hidden));
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !moreMenu.hidden) { showMoreMenu(false); more.focus(); } });
   window.addEventListener('focus', () => {
     reloadIfChanged();
     // Another program may have made it again.
@@ -1287,7 +1437,8 @@ async function initialise(): Promise<void> {
 
   initFileTree(treeContent, {
     onOpenFile: (filePath) => { void openFile(filePath); },
-    onContextMenu: (event, node) => showContextMenu(event.clientX, event.clientY, node),
+    onContextMenu: (event, node) => showContextMenu(event.clientX, event.clientY, node, { withColors: true }),
+    colorOf: treeColor,
   });
   initOutline();
   wireUi();
@@ -1299,17 +1450,24 @@ async function initialise(): Promise<void> {
     onDoubleClick: handlePdfDoubleClick,
   });
 
-  window.aktext.onCompileLog(addLog);
+  window.aktext.onCompileLog((line, type, run) => {
+    // Not when another project was opened meanwhile.
+    if ((project?.path ?? null) === compiledProject) addLog(line, type, { run });
+  });
   window.aktext.onCompileDone((pdfPath, success) => {
     required<HTMLButtonElement>('btn-compile').disabled = false;
     required<HTMLButtonElement>('btn-stop').disabled = true;
+    required<HTMLElement>('compiler-label').textContent = compilerLabel;
     if ((project?.path ?? null) !== compiledProject) return; // another project was opened meanwhile
     void refreshProject(); // the tree does not know the new PDF yet
     if (success && pdfPath) {
       addLog(`✓ Compilation successful — Output: ${fileName(pdfPath)}`, 'info');
+      if (problemCount('error')) setLogTab('problems'); // LaTeX made a PDF in spite of them
       void showPdf(pdfPath);
     } else if (!stopRequested) {
-      addLog('✗ Compilation failed. See errors above.', 'error');
+      // Only an error itself when nothing above says what went wrong.
+      if (hasCompiler) addLog('✗ Compilation failed. See errors above.', problemCount('error') ? 'info' : 'error');
+      else logMissingCompiler();
       openLog();
       setLogTab('problems');
     }
@@ -1319,7 +1477,14 @@ async function initialise(): Promise<void> {
     // The status arrives more than once; the warning is news only the first time.
     if (warning && warning !== compilerWarning) toast(`${warning} Open Settings (the gear button) to change this or try again.`, 'error', 15000);
     compilerWarning = warning;
-    required<HTMLElement>('compiler-label').textContent = label;
+    if (hasCompiler && !available) logMissingCompiler();
+    if (!hasCompiler && available) {
+      if (hasLogLink()) restartLog(); // “Click here to get one” is old news
+      addLog('✓ LaTeX compiler found.');
+    }
+    hasCompiler = available;
+    compilerLabel = label;
+    if (required<HTMLButtonElement>('btn-stop').disabled) required<HTMLElement>('compiler-label').textContent = label;
     required<HTMLElement>('status-dot').className = `status-dot ${available ? 'ready' : 'error'}`;
   };
   window.aktext.onCompilerStatus(setCompilerStatus);
@@ -1335,6 +1500,7 @@ async function initialise(): Promise<void> {
     updatePdfInfo(getPdfState());
   });
 
+  window.aktext.onProblem((message) => toast(message, 'error', 8000));
   window.aktext.onSyncTexFailed((message) => toast(message, 'error'));
 
   window.aktext.onPdfPosition((position: PdfSyncPosition) => {
@@ -1352,7 +1518,7 @@ async function initialise(): Promise<void> {
     if (initial) await acceptProject(initial);
     else await toggleHome();
   } catch (error) {
-    addLog(`Could not open the startup project: ${messageFor(error)}`, 'error');
+    toast(`Could not open the startup project: ${messageFor(error)}`, 'error', 8000);
   }
 }
 
