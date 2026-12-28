@@ -1,4 +1,4 @@
-// AKTeX — turns lines into a list, and adds items to one.
+// AKTeX — turns lines into a list.
 // Pure text functions: no DOM, no editor.
 import { isInMath } from './math';
 import { withoutSamples } from './packages';
@@ -7,13 +7,15 @@ import { BEFORE_TEXT, TextEdit, braceDepth, isBeforeText, isInSample, lineEnd, l
 export type ListKind = 'bullets' | 'dashes' | 'tasks' | 'numbers' | 'letters' | 'capitals' | 'romans' | 'terms';
 
 /** What goes after \item. Terms are written per line. */
-const MARKS: Partial<Record<ListKind, string>> = { dashes: '[--]', tasks: '[$\\square$]' };
+export const MARKS: Partial<Record<ListKind, string>> = { dashes: '[--]', tasks: '[$\\square$]' };
+/** A box with a tick. The others are what people write by hand, and stay as they are. */
+export const TICKED = ['$\\rlap{\\checkmark}\\square$', '$\\boxtimes$', '$\\checkmark$', '$\\blacksquare$'];
 /** The LaTeX command that counts, and how Beamer writes it. */
-const COUNTERS: Partial<Record<ListKind, [command: string, beamer: string]>> = {
+export const COUNTERS: Partial<Record<ListKind, [command: string, beamer: string]>> = {
   letters: ['alph', '[a.]'], capitals: ['Alph', '[A.]'], romans: ['roman', '[i.]'],
 };
-const LEVELS = ['i', 'ii', 'iii', 'iv'];
-const LISTS = ['itemize', 'enumerate', 'description'];
+export const LEVELS = ['i', 'ii', 'iii', 'iv'];
+export const LISTS = ['itemize', 'enumerate', 'description'];
 
 /** Environments whose content is not text in lines. */
 const WITHOUT_LISTS = /^(?:tabular.*|tabu|longtable|array|tabbing|tikzpicture|tikzcd|picture|.*axis|filecontents\*?)$/;
@@ -45,10 +47,10 @@ export function makeList(source: string, from: number, to: number, kind: ListKin
   let items = source.slice(start, end).split('\n').map((line) => line.trim()).filter(Boolean);
 
   if (isInSample(source, from) || isInMath(source, start) || isInMath(source, end)) return 'Put the cursor in normal text, outside formulas, comments and sample code.';
-  const item = from === to && /^\\item(?![a-zA-Z])/.test(items[0] ?? '') ? itemAt(source, from) : null;
-  if (item) {
-    start = item.end;
-    end = item.end;
+  const itemEnd = from === to && /^\\item(?![a-zA-Z])/.test(items[0] ?? '') ? endOfItem(source, from) : null;
+  if (itemEnd !== null) {
+    start = itemEnd;
+    end = itemEnd;
     indent += '  ';
     opening = '\n';
     items = [];
@@ -100,43 +102,24 @@ function itemLine(item: string, kind: ListKind): string {
   return `\\item${mark ?? ''} ${!mark && item.startsWith('[') ? '{}' : ''}${item}`;
 }
 
-/** The innermost list around the line at `offset`, and where the item there ends. Null outside a list. */
-function itemAt(source: string, offset: number): { name: string; mark: string | null; end: number } | null {
+/** Where the item at `offset` ends, in the innermost list around its line. Null outside a list. */
+function endOfItem(source: string, offset: number): number | null {
   if (isInSample(source, offset)) return null;
   const line = lineEnd(source, offset);
-  const open: Array<{ name: string; mark: string | null }> = [];
-  let list: { name: string; mark: string | null } | undefined;
-  let depth = 0;
-  for (const match of withoutSamples(source).matchAll(/\\(begin|end)\s*\{([^}]*)\}|\\item(?![a-zA-Z])(\[[^\]]*\])?/g)) {
-    const [token, kind, name, label] = match;
-    if (!list && match.index >= line) {
-      const index = open.map((environment) => LISTS.includes(environment.name)).lastIndexOf(true);
+  const open: string[] = [];
+  let depth: number | null = null; // in the list, below the environments that are open at the line
+  for (const match of withoutSamples(source).matchAll(/\\(begin|end)\s*\{([^}]*)\}|\\item(?![a-zA-Z])/g)) {
+    const [, kind, name] = match;
+    if (depth === null && match.index >= line) {
+      const index = open.map((environment) => LISTS.includes(environment)).lastIndexOf(true);
       if (index < 0) return null;
-      list = open[index];
       depth = open.length - 1 - index; // such as a formula inside the item
     }
-    if (list) {
-      if (depth === 0 && kind !== 'begin') return { ...list, end: source.slice(0, match.index).trimEnd().length };
+    if (depth !== null) {
+      if (depth === 0 && kind !== 'begin') return source.slice(0, match.index).trimEnd().length;
       depth += kind === 'begin' ? 1 : kind === 'end' ? -1 : 0;
-    } else if (kind === 'begin') open.push({ name, mark: null });
-    else if (kind === 'end') {
-      const index = open.map((environment) => environment.name).lastIndexOf(name);
-      if (index >= 0) open.length = index;
-    } else if (open.length) {
-      const indent = source.slice(lineStart(source, match.index), match.index);
-      open[open.length - 1].mark = `${indent.trim() ? '' : indent}${label === '[--]' || label === '[$\\square$]' ? token : '\\item'}`;
-    }
+    } else if (kind === 'begin') open.push(name);
+    else if (kind === 'end' && open.includes(name)) open.length = open.lastIndexOf(name);
   }
   return null;
-}
-
-/** Puts a new item after the one at `offset`, or returns null outside a list. */
-export function addItem(source: string, offset: number): TextEdit | null {
-  const item = itemAt(source, offset);
-  if (!item) return null;
-  const indent = /^[ \t]*/.exec(source.slice(lineStart(source, offset)))?.[0] ?? '';
-  const isTerm = item.name === 'description';
-  const text = `\n${item.mark ?? `${indent}  \\item`}${isTerm ? '[]' : ''} `;
-  const isAlone = /^[ \t\r]*\n/.test(source.slice(item.end));
-  return { from: item.end, to: item.end, text: isAlone ? text : `${text}\n`, cursor: item.end + text.length - (isTerm ? 2 : 0) };
 }

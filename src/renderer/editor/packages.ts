@@ -12,7 +12,8 @@ const PROVIDERS: Array<[RegExp, string[]]> = [
   [/\\(?:textcolor|colorbox|color)(?![a-zA-Z])/, ['xcolor', 'pgfplots', 'tikz']],
   [/\\(?:href|url|nolinkurl)(?![a-zA-Z])/, ['hyperref', 'beamer', 'acmart', 'bookmark']],
   [/\\includegraphics(?![a-zA-Z])/, ['graphicx', 'pgfplots', 'tikz']],
-  [/\\begin\{figure\}\[H\]/, ['float', 'floatrow']],
+  // Slides and letters never move a picture or a table, and know nothing of it.
+  [/\\begin\{(?:figure|table)\}\[H\]/, ['float', 'floatrow', 'beamer', 'letter', 'scrlttr2']],
   [/\\(?:mathbb|mathfrak)(?![a-zA-Z])/, ['amssymb', 'amsfonts', ...SYMBOL_FONTS]],
   [/\\(?:therefore|because|varnothing|nexists|nmid|square|blacksquare|leqslant|geqslant|lesssim|gtrsim|subsetneq|checkmark)(?![a-zA-Z])/, ['amssymb', ...SYMBOL_FONTS]],
   [/\\begin\{(?:align|gather|multline|split|cases|[pbvBV]?matrix)/, ['amsmath', 'mathtools']],

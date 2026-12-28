@@ -129,7 +129,7 @@ export function openTableGenerator(target: InsertTarget): void {
   const typed: string[][] = [];
   const sides: string[] = [];
   const shares: number[] = [];
-  let placement = '[ht]';
+  let placement = '[H]'; // exactly here: LaTeX moves one with [ht]
   let ownLine = true;
   const dialog = openInsertDialog({
     ...target,

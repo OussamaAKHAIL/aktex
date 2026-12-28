@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.2] - 2026-12-28
+
+### Added
+- **A window for lists** — the list button opens it: choose the type, and write the items one under the other. Selected
+  lines become the items. The pencil opens it again, to change the type, and to add, move or remove items. Lists inside
+  a list, formulas and what you wrote by hand stay as they are.
+- **Checkboxes to tick** — in the window for lists, a click ticks an item as done.
+- **The pencil where you are** — the table, plot, picture, code box, list, link or formula that the cursor is in has a
+  light color, with the pencil on it.
+- **The selected version** has a color in the history, and so has the file that you compare.
+- **Pictures in percent** — the size of a picture is a percentage of the text width, with a slider, instead of LaTeX.
+  The pencil shows it too, also for older pictures. A size such as 5cm stays until you type a percentage.
+
+### Changed
+- **A picture stays where your cursor is** — “Exactly here” is the first choice now. Before, LaTeX often moved it to
+  another page. The other places have names, such as “Top of a page”. AKTeX adds the package for it by itself. New
+  tables and plots with a caption stay in their place too.
+- With the cursor before the text, the picture button says so, instead of putting the picture where LaTeX refuses it.
+
 ## [0.4.1] - 2026-12-28
 
 ### Added
