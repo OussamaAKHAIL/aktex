@@ -5,6 +5,8 @@ release/
 # Local-only agent instructions (kept on disk, not committed)
 AGENTS.md
 CLAUDE.md
+handoff.md
+OPEN_PROBLEMS.md
 agent.md
 claude.md
 .claude/

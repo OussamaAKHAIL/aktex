@@ -92,19 +92,18 @@ function copyRendererAssets() {
   cpSync(resolve(katexDist, 'fonts'), resolve(rendererOutput, 'fonts'), { recursive: true });
 }
 
-const entry = resolve(root, 'src', 'renderer', 'index.ts');
-const output = resolve(rendererOutput, 'index.js');
+const entries = ['index.ts', 'first-paint.ts'].map((name) => resolve(root, 'src', 'renderer', name));
 const esbuildCli = resolve(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
 
 const args = [
   esbuildCli,
-  entry,
+  ...entries,
   '--bundle',
   '--format=iife',
   '--platform=browser',
   '--target=es2020',
   '--sourcemap',
-  `--outfile=${output}`,
+  `--outdir=${rendererOutput}`,
 ];
 
 copyRendererAssets();

@@ -1,6 +1,130 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-28
+
+### Added
+- **Visual mode** — titles, bold and other styled text, formulas, pictures (PDF files too), tables and
+  the plots of AKTeX look real while you write.
+  Click “Visual” above the code, or press `Ctrl`+`Alt`+`V`. A part shows its LaTeX while the cursor is
+  in it. Only the look changes, never the LaTeX.
+- **Missing packages of MiKTeX** — a new MiKTeX does not have everything that AKTeX uses. At the first start,
+  AKTeX says what will not work and asks if it may download the packages (about 2 MB). When a document needs
+  another one, the error says what it is for, with the button “Download and compile again”. Nothing is
+  downloaded without your click. Settings has both, and “Update MiKTeX…”.
+- **Templates** — a new project can start as an empty document, an article, a report, a CV, slides or
+  a letter. Each has a small picture, example text to replace, and compiles as it is.
+- **Errors in plain words** — the Problems list says what went wrong and how to fix it, with LaTeX's
+  own message under it. A click opens the right file at the right line. An error that AKTeX does
+  not know shows only the message of LaTeX. When one mistake gives several errors, the later ones
+  say that they may only be its result.
+- **Live preview of plots** — the plot window shows the plot while you type, with the colors,
+  points, legend and numbers of the PDF. LaTeX is not needed for it. When a function is wrong,
+  a short message says why and the last good plot stays.
+- **A table for the data of a plot** — like in Excel: type, move with `Enter`, `Tab` and the arrows,
+  add and remove rows and columns, paste from Excel, or open a CSV file. A wrong cell is marked and
+  named, such as B3. `Ctrl`+`Z` and `Ctrl`+`Y` take changes back and forth. When a number such as
+  1,234 can be read in two ways, a note says how AKTeX reads it.
+- **Change a plot by clicking** — click the title, the name of an axis or a curve in the preview,
+  or go there with `Tab` and press `Enter`. A small box changes the text, the color, the line
+  (solid, dashed or dotted) and the name in the legend. Plots can have a title now.
+- **Math buttons** for the functions of a plot: x², powers, √, fractions, sin, cos and π. They also
+  work on selected text.
+- **Pictures for the kinds of plot** — curve, line, bars or points, each with an example to
+  replace. Another picture keeps what you typed, also data pasted under Curve.
+- **Title button** — makes the line at the cursor, or the selected words, a chapter,
+  section, subsection or smaller title, with or without a number, and back to normal text.
+- **Font** — a font and a size for the selected text.
+- **Lists** — bullets, dashes, checkboxes, numbers, letters, Roman numbers, or words with
+  their meaning. Selected lines become the items.
+- **Links** — the address itself, or words to click on, in a color you choose. The pencil
+  opens a link again.
+- **Colors in the project tree** — right-click a file or folder to give it one.
+- **Style** — in Settings, choose the colors of the whole app: AKTeX, Midnight or the light
+  Daylight. Your choice stays after you close the app.
+- **Window buttons** — also in Settings: circles as on a Mac, or the line, square and X of
+  Windows.
+- **Get TeX Live** — next to Get MiKTeX in Settings and in the message at the start.
+- **Table size** — a table goes from edge to edge of the text, fills a part of the page,
+  or is as wide as its text. Drag the line between two columns to change their widths,
+  and choose the row height.
+
+### Changed
+- **Title bar and window name** — no dash between the name of the file and AKTeX.
+- **Slides** — the Title button makes the title or subtitle of the slide, a code box works at once, and
+  a high picture starts smaller, so it fits.
+- **Letters** — tables, plots and pictures with a caption work in letters too.
+- **Windows of AKTeX** — `Tab` stays in the window in front.
+- **Tool strip** — bold, italic, underline, font, text color and highlight have their own
+  buttons, and the text tools come first. Every tool stays in sight in a narrow window.
+- **Styles** — click bold again, or the same color, to take it away. Another color, font
+  or size replaces the old one.
+- Tools that are not built yet are no longer shown.
+- **New tables** go from edge to edge and have higher rows. Tables made before stay as they are.
+- **Import and Export** are in a ⋯ menu at the top.
+- Settings has a gear icon.
+- **The terminal starts closed** — it opens by itself only when no PDF could be made. For
+  other problems, the bar at the bottom says how many errors and warnings there are.
+- **The window opens maximized**, and floats after a click on the square. Its buttons are
+  there from the start, also while the logo is shown.
+  While it compiles, the top of the window says “Compiling…”.
+- **No LaTeX compiler** — the error has a “Click here” that opens Settings and shows where
+  to get one. Once it is installed, Compile finds it without a restart.
+
+### Fixed
+- **No surprise downloads** — with MiKTeX, a `.bib` file that is missing no longer makes it look for one on the internet.
+- **Greek letters and signs** — α, ≤, ∞, CO₂ or ✓ typed in the table, plot, code, link, picture and
+  formula windows are in the PDF now, without an error. AKTeX writes their LaTeX names, and the
+  pencil shows them as you typed them. Tables and plots made before still open.
+- **To code with TeX Live** — it opens a file in a folder with an accent or other letters, such as
+  `chapé` or `الفصل`. Both sync buttons work in a project folder with such a name too.
+- **Plots that LaTeX cannot make** — a short message now says so before you insert them: `mod`
+  with a number such as 0.5, very large angles or values, or two x that are almost the same.
+- **Escape in the plot window** no longer throws away a caption, a name or other x values.
+- The symbols button shows an Ω instead of something like a bell.
+- **Bibliographies** — a `.bib` file in a subfolder is found, and one that the document does
+  not use no longer slows down the compile.
+- References and the table of contents are right after one compile.
+- **Renaming** a file or folder also changes the `\input`, `\includegraphics` and similar
+  commands that use it, and keeps the folder open in the tree.
+- Formula previews know your own commands (`\newcommand`, `\def`, `\DeclareMathOperator`).
+- Text color no longer changes your own colors when another file loads the color package.
+- A whole paragraph in a larger size gets the line spacing of that size.
+- The small gray text in the AKTeX theme is easier to read.
+- Errors from MiKTeX, BibTeX and Biber are now counted as problems, like those from TeX Live.
+- MiKTeX's update reminder and TeX Live's font messages are no longer shown as errors.
+
+## [0.2.1] - 2026-12-27
+
+### Added
+- **Edit what you inserted** — put the cursor in a table, plot, code box, image or
+  formula and click the pencil: it opens again in its own window, filled in. One
+  `Ctrl`+`Z` brings the old version back. A block that was changed by hand in a way the
+  window cannot show is left alone, and AKTeX says where.
+- **Compile a folder** — right-click a folder, or a `.tex` file, in the project tree.
+- **Other files open too** — any text file (CSV, Markdown, code, logs …), pictures and
+  PDFs open in a tab. AKTeX says why when it cannot show one. The preview is only for the
+  document you compile, and shows its last PDF when you open a project.
+- **Download PDF** — a button above the preview saves a copy where you choose.
+- **Files made by LaTeX** — logs, other build files and the compiled PDF are no longer
+  mixed with your own files. A button above the project tree lists them.
+- **Code boxes** — Arduino, and a color for normal text, so it can be read on a dark
+  background.
+
+### Fixed
+- **The wrong document was compiled** — in a project with several documents, Compile
+  always built the same one. It now builds the one you are working on: the open file, or
+  the document that includes it. The Compile button's tooltip names it, and the outline
+  and added packages follow it too.
+- **`Ctrl`+`Enter`** compiles without also adding an empty line to your file.
+- **LaTeX suggestions** use the colors of the app instead of light text on white.
+- **Damaged PDF** — opening one no longer replaces the good PDF in the preview, or breaks
+  To PDF and To code.
+- **Opening a project whose main file cannot be shown** no longer leaves the previous
+  project's text on screen, where typing was lost.
+- **Files that are not UTF-8** open read-only, because saving them damaged their accents.
+- **Images** in a document inside a subfolder are found by LaTeX.
+- **Insert Image** — “Wrap in a figure environment” is respected by the Insert button, and
+  the placement “H” loads the package it needs.
 
 ## [0.2.0] - 2026-12-25
 

@@ -8,6 +8,11 @@ import { Extension } from '@codemirror/state';
 
 // ── StreamLanguage tokenizer ──────────────────────────────────────────────────
 
+/** Commands that a style can give a color of their own. */
+const TITLES = /^\\(?:(?:sub)*section|chapter|part|(?:sub)?paragraph|title)\*?$/;
+const BLOCKS = /^\\(?:begin|end)$/;
+const REFERENCES = /^\\(?:label|[a-zA-Z]*ref|[a-zA-Z]*cite[a-zA-Z]*)\*?$/;
+
 const latexLanguage = StreamLanguage.define({
   name: 'latex',
   token(stream) {
@@ -19,7 +24,12 @@ const latexLanguage = StreamLanguage.define({
     if (stream.match('$')) return 'string';
 
     // Command: \word or \( \) \[ \]
-    if (stream.match(/^\\[a-zA-Z]+\*?/)) return 'keyword';
+    if (stream.match(/^\\[a-zA-Z]+\*?/)) {
+      const command = stream.current();
+      if (TITLES.test(command)) return 'heading';
+      if (BLOCKS.test(command)) return 'controlKeyword';
+      return REFERENCES.test(command) ? 'labelName' : 'keyword';
+    }
     if (stream.match(/^\\[^a-zA-Z]/)) return 'keyword';
 
     // Braces — highlight { and } as bracket
@@ -34,14 +44,17 @@ const latexLanguage = StreamLanguage.define({
   languageData: {},
 });
 
-// ── Highlight style — maps token names to colors ──────────────────────────────
+// ── Highlight style — the colors come from the style chosen in Settings ──────────────────────────────
 
 export const latexHighlightStyle = HighlightStyle.define([
-  { tag: t.keyword, color: '#c8742a', fontWeight: '600' },  // commands  — accent orange
-  { tag: t.comment, color: '#5a7a5a', fontStyle: 'italic' }, // %comments — muted green
-  { tag: t.string, color: '#6fa8d0' },                      // $math$    — soft blue
-  { tag: t.bracket, color: '#d4a017' },                      // { }       — warm yellow
-  { tag: t.meta, color: '#9a8a6a' },                      // [ ]       — dim tan
+  { tag: t.keyword, color: 'var(--code-command)', fontWeight: '600' },
+  { tag: t.heading, color: 'var(--code-title)', fontWeight: '600' },         // \section …
+  { tag: t.controlKeyword, color: 'var(--code-block)', fontWeight: '600' }, // \begin, \end
+  { tag: t.labelName, color: 'var(--code-link)', fontWeight: '600' },        // \label, \ref, \cite …
+  { tag: t.comment, color: 'var(--code-comment)', fontStyle: 'italic' },
+  { tag: t.string, color: 'var(--code-math)' },                              // $
+  { tag: t.bracket, color: 'var(--code-brace)' },                            // { }
+  { tag: t.meta, color: 'var(--code-option)' },                              // [ ]
 ]);
 
 // Single extension that combines language + highlighting

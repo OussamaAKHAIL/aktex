@@ -3,6 +3,10 @@ import { icon } from './icons';
 
 let open: { id: string; close: () => void } | null = null;
 
+export function closePanel(): void {
+  open?.close();
+}
+
 /** Opens the panel, or closes it when it is open. `fill` adds its content. */
 export function togglePanel(
   anchor: HTMLElement,

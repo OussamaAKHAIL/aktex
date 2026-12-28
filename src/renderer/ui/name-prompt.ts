@@ -7,6 +7,8 @@ export interface NamePromptOptions {
   hint: string;
   confirm: string;
   value: string;
+  /** Something else to choose, under the name. */
+  choices?: HTMLElement;
   /** Why the previous name was refused. */
   error?: string;
 }
@@ -19,7 +21,7 @@ export function askName(options: NamePromptOptions): Promise<string | null> {
     overlay.id = 'name-prompt';
     overlay.style.zIndex = '720';
     overlay.innerHTML = `
-      <div class="dialog" style="width:min(360px,92vw)" role="dialog" aria-modal="true" aria-labelledby="name-prompt-title">
+      <div class="dialog" style="width:min(${options.choices ? 520 : 360}px,92vw)" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="name-prompt-title">
         <div class="dialog-head">
           <h2 id="name-prompt-title">${escapeHtml(options.title)}</h2>
         </div>
@@ -37,6 +39,7 @@ export function askName(options: NamePromptOptions): Promise<string | null> {
           <button class="btn primary" type="button" data-prompt-save>${escapeHtml(options.confirm)}</button>
         </div>
       </div>`;
+    if (options.choices) overlay.querySelector('.field')?.after(options.choices);
     document.body.appendChild(overlay);
 
     const input = overlay.querySelector<HTMLInputElement>('#name-prompt-input');
@@ -51,17 +54,28 @@ export function askName(options: NamePromptOptions): Promise<string | null> {
       overlay.remove();
       resolve(value);
     };
+    const accept = (): void => {
+      const name = input.value.trim();
+      // A choice was made: closing without a word would lose it.
+      if (!name && options.choices) {
+        input.value = '';
+        input.required = true;
+        input.reportValidity();
+        return;
+      }
+      finish(name || null);
+    };
 
     overlay.querySelector('[data-prompt-cancel]')?.addEventListener('click', () => finish(null));
-    overlay.querySelector('[data-prompt-save]')?.addEventListener('click', () => finish(input.value.trim() || null));
+    overlay.querySelector('[data-prompt-save]')?.addEventListener('click', accept);
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) finish(null);
     });
-    input.addEventListener('keydown', (event) => {
+    overlay.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
-        finish(input.value.trim() || null);
+        accept();
       }
       if (event.key === 'Escape') {
         event.preventDefault();

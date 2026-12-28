@@ -66,7 +66,9 @@ let currentScale = DEFAULT_SCALE;
 let zoomMode: ZoomMode = 'custom';
 let currentPage = 1;
 let renderEpoch = 0;
+/** The request whose PDF is in the preview. */
 let loadEpoch = 0;
+let loadRequests = 0;
 let baseSizes: BaseSize[] = [];
 let wrappers: HTMLElement[] = [];
 let observer: IntersectionObserver | null = null;
@@ -246,7 +248,7 @@ function applyFitMode(): void {
 
 // ── Rendering ────────────────────────────────────────────────────────────────
 
-function outputScaleForDisplay(): number {
+export function outputScaleForDisplay(): number {
   // Supersample by at least 1.5× so PDF text remains sharp on 1× displays.
   return Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 1));
 }
@@ -526,7 +528,8 @@ function positionFromEvent(wrapper: HTMLElement, event: MouseEvent): { page: num
 
 /** Back to the empty preview, for a newly opened project. */
 export function closePdf(): void {
-  loadEpoch += 1;
+  loadRequests += 1;
+  loadEpoch = loadRequests; // drops what is still loading
   void currentDocument?.destroy();
   currentDocument = null;
   baseSizes = [];
@@ -534,29 +537,39 @@ export function closePdf(): void {
   setEmptyVisible(true);
 }
 
-export async function loadPdf(pdfPath: string): Promise<PdfViewState> {
-  loadEpoch += 1;
-  const epoch = loadEpoch;
+/**
+ * Shows a PDF. Null when a later one took its place. Until it is read without
+ * errors, the previous PDF stays, and so does the right of an earlier request.
+ */
+export async function loadPdf(pdfPath: string): Promise<PdfViewState | null> {
+  loadRequests += 1;
+  const request = loadRequests;
   const data = await window.aktext.readBinaryFile(pdfPath);
   const loadingTask = pdfjsLib.getDocument({ data });
-  const nextDocument = await loadingTask.promise;
-  if (epoch !== loadEpoch) {
-    await nextDocument.destroy();
-    return getPdfState();
-  }
-
-  const previous = currentDocument;
-  currentDocument = nextDocument;
-  if (previous) void previous.destroy();
-
-  baseSizes = await Promise.all(
+  const nextDocument = await loadingTask.promise.catch(async (error: unknown) => {
+    await loadingTask.destroy(); // else its worker keeps running
+    throw error;
+  });
+  const sizes = await Promise.all(
     Array.from({ length: nextDocument.numPages }, async (_value, index) => {
       const page = await nextDocument.getPage(index + 1);
       const viewport = page.getViewport({ scale: 1 });
       return { width: viewport.width, height: viewport.height };
     }),
-  );
-  if (epoch !== loadEpoch) return getPdfState();
+  ).catch(async (error: unknown) => {
+    await nextDocument.destroy();
+    throw error;
+  });
+  if (request < loadEpoch) {
+    await nextDocument.destroy();
+    return null;
+  }
+  loadEpoch = request;
+
+  const previous = currentDocument;
+  currentDocument = nextDocument;
+  baseSizes = sizes;
+  if (previous) void previous.destroy();
 
   clearPages();
   setEmptyVisible(false);
@@ -610,7 +623,12 @@ export async function loadPdf(pdfPath: string): Promise<PdfViewState> {
   _onPageChange?.(1, nextDocument.numPages);
   await ensureRendered(1);
   scheduleVisibleRender(60);
-  return getPdfState();
+  return request === loadEpoch ? getPdfState() : null;
+}
+
+/** The PDF in the preview, exactly as it was loaded. Null when there is none. */
+export async function getPdfData(): Promise<Uint8Array | null> {
+  return currentDocument ? currentDocument.getData() : null;
 }
 
 export function getPdfState(): PdfViewState {

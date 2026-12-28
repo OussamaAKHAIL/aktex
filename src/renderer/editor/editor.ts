@@ -1,6 +1,6 @@
 // AKTeX — CodeMirror 6 editor setup.
 
-import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import { Compartment, EditorState, Extension, Transaction } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -17,6 +17,7 @@ import {
   undo as cmUndo,
 } from '@codemirror/commands';
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import { language } from '@codemirror/language';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { latexCompletions, latexExtension } from './latex-lang';
 
@@ -29,6 +30,13 @@ export interface EditorSelection {
   empty: boolean;
 }
 
+export interface Wrapping {
+  before: string;
+  after: string;
+  cutBefore?: number;
+  cutAfter?: number;
+}
+
 export interface EditorCallbacks {
   onChange?: (content: string) => void;
   onSelectionChange?: (selection: EditorSelection) => void;
@@ -37,6 +45,18 @@ export interface EditorCallbacks {
 
 let view: EditorView | null = null;
 const undoHistory = new Compartment();
+const fileMode = new Compartment();
+
+export interface FileMode {
+  isLatex: boolean;
+  isReadOnly: boolean;
+  /** The visual mode, or nothing. */
+  visual: Extension;
+}
+
+function modeFor({ isLatex, isReadOnly, visual }: FileMode): Extension {
+  return [isLatex ? latexExtension : [], EditorState.readOnly.of(isReadOnly), visual];
+}
 
 export function initEditor(
   container: HTMLElement,
@@ -53,9 +73,11 @@ export function initEditor(
       drawSelection(),
       dropCursor(),
       search({ top: true }),
-      keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...searchKeymap]),
-      autocompletion({ override: [latexCompletions] }),
-      latexExtension,
+      // Without Ctrl+Enter, which adds an empty line there: in AKTeX it compiles.
+      keymap.of([...defaultKeymap.filter(({ key }) => key !== 'Mod-Enter'), ...historyKeymap, ...completionKeymap, ...searchKeymap]),
+      fileMode.of(modeFor({ isLatex: true, isReadOnly: false, visual: [] })),
+      // Always loaded, because its timer can still run when another kind of file comes in front.
+      autocompletion({ override: [(context) => (context.state.facet(language) ? latexCompletions(context) : null)], icons: false }),
       EditorState.tabSize.of(2),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) callbacks.onChange?.(update.state.doc.toString());
@@ -67,30 +89,42 @@ export function initEditor(
         }
       }),
       EditorView.theme({
-        '&': { backgroundColor: '#1c1c1c', height: '100%', color: '#ede8dc' },
+        '&': { backgroundColor: 'var(--bg-panel)', height: '100%', color: 'var(--text-primary)' },
         '.cm-gutters': {
-          backgroundColor: '#1c1c1c',
-          color: '#4a4a4a',
+          backgroundColor: 'var(--bg-panel)',
+          color: 'var(--line-number)',
           border: 'none',
           paddingRight: '4px',
         },
-        '.cm-activeLine': { backgroundColor: 'rgba(200, 116, 42, .08)' },
-        '.cm-activeLineGutter': { backgroundColor: 'rgba(200, 116, 42, .08)' },
+        '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
+        '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)' },
         '.cm-scroller': {
           fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
           overflow: 'auto',
         },
-        '.cm-content': { caretColor: '#e08535', padding: '6px 0' },
+        '.cm-content': { caretColor: 'var(--accent-bright)', padding: '6px 0' },
         '.cm-line': { padding: '0 10px 0 6px' },
         '.cm-lineWrapping': { whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' },
-        '.cm-cursor': { borderLeftColor: '#e08535' },
-        '.cm-selectionBackground': { backgroundColor: 'rgba(200,116,42,0.25) !important' },
-        '&.cm-focused .cm-selectionBackground': { backgroundColor: 'rgba(200,116,42,0.3) !important' },
-        '.cm-panels': { backgroundColor: '#1c1c1c', color: '#ede8dc', borderColor: '#2f2f2f' },
-        '.cm-panels.cm-panels-top': { borderBottom: '1px solid #2f2f2f' },
-        '.cm-searchMatch': { backgroundColor: 'rgba(200,116,42,.3)', outline: '1px solid rgba(200,116,42,.5)' },
-        '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'rgba(224,133,53,.45)' },
-      }),
+        '.cm-cursor': { borderLeftColor: 'var(--accent-bright)' },
+        '.cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 25%, transparent) !important' },
+        '&.cm-focused .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent) !important' },
+        '.cm-panels': { backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)', borderColor: 'var(--border)' },
+        '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+        '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', outline: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)' },
+        '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--accent-bright) 45%, transparent)' },
+        '.cm-tooltip': {
+          overflow: 'hidden',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 'var(--radius)',
+          backgroundColor: 'var(--bg-surface)',
+          color: 'var(--text-primary)',
+          boxShadow: '0 12px 32px color-mix(in srgb, var(--shade) 73.3%, transparent)',
+        },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul': { padding: '4px', fontFamily: 'var(--font-mono)', fontSize: '12px' },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 8px', borderRadius: '4px', lineHeight: '1.5' },
+        '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'color-mix(in srgb, var(--accent) 32%, transparent)', color: 'var(--text-primary)' },
+        '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-bright)' },
+      }, { dark: true }),
     ],
   });
 
@@ -119,14 +153,19 @@ export function getEditorContent(): string {
   return view?.state.doc.toString() ?? '';
 }
 
-export function setEditorContent(content: string): void {
+export function setEditorContent(content: string, mode: FileMode): void {
   if (!view) return;
   // Undo must not bring another file's text into this one, so start it afresh.
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: content },
-    effects: undoHistory.reconfigure([]),
+    effects: [undoHistory.reconfigure([]), fileMode.reconfigure(modeFor(mode))],
   });
   view.dispatch({ effects: undoHistory.reconfigure(history()) });
+}
+
+/** For the visual mode, or a file that another program saved in another encoding. The text and undo history stay. */
+export function setEditorMode(mode: FileMode): void {
+  view?.dispatch({ effects: fileMode.reconfigure(modeFor(mode)) });
 }
 
 /** Another version of the same file. Undo brings the previous one back. */
@@ -205,6 +244,11 @@ export function getCursorOffset(): number {
   return view?.state.selection.main.head ?? 0;
 }
 
+export function getSelectionRange(): { from: number; to: number } {
+  const { from, to } = view?.state.selection.main ?? { from: 0, to: 0 };
+  return { from, to };
+}
+
 /** Offset of the character under the mouse, or null over empty space. */
 export function getOffsetAtCoords(x: number, y: number): number | null {
   if (!view) return null;
@@ -231,9 +275,21 @@ export function insertTextAtCursor(text: string): void {
   view.focus();
 }
 
-/** An addition the user did not type: the cursor stays, and undo skips it. */
-export function insertQuietly(offset: number, text: string): void {
-  view?.dispatch({ changes: { from: offset, insert: text }, annotations: Transaction.addToHistory.of(false) });
+/** Replaces a part of the text and leaves the cursor at its end, or at `cursor`. */
+export function replaceText(from: number, to: number, text: string, cursor = from + text.length): void {
+  if (!view) return;
+  view.dispatch({
+    changes: { from, to, insert: text },
+    selection: { anchor: cursor },
+    scrollIntoView: true,
+    userEvent: 'input.replace', // its own undo step
+  });
+  view.focus();
+}
+
+/** Changes the user did not type: the cursor stays, and undo skips them. */
+export function changeQuietly(changes: Array<{ from: number; to?: number; insert: string }>): void {
+  view?.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
 }
 
 export function insertBlockAtCursor(text: string): void {
@@ -250,8 +306,9 @@ export function insertBlockAtCursor(text: string): void {
  * Puts LaTeX around the selection, or the cursor, and keeps the text selected so
  * another style can follow. Returns false when `wrap` refuses. Spaces and line ends
  * at the edges stay outside: a triple click selects the one that ends a paragraph.
+ * `cutBefore` and `cutAfter` count the characters around it that are replaced.
  */
-export function wrapSelection(wrap: (from: number, to: number) => { before: string; after: string } | null): boolean {
+export function wrapSelection(wrap: (from: number, to: number) => Wrapping | null): boolean {
   if (!view) return false;
   const selection = view.state.selection.main;
   const text = view.state.sliceDoc(selection.from, selection.to);
@@ -261,9 +318,11 @@ export function wrapSelection(wrap: (from: number, to: number) => { before: stri
   if (/^[a-zA-Z]/.test(text) && /(?<!\\)(?:\\\\)*\\$/.test(view.state.sliceDoc(Math.max(0, from - 9), from))) from -= 1;
   const around = wrap(from, to);
   if (around) {
+    const { before, after, cutBefore = 0, cutAfter = 0 } = around;
+    const shift = before.length - cutBefore;
     view.dispatch({
-      changes: [{ from, insert: around.before }, { from: to, insert: around.after }],
-      selection: { anchor: from + around.before.length, head: to + around.before.length },
+      changes: [{ from: from - cutBefore, to: from, insert: before }, { from: to, to: to + cutAfter, insert: after }],
+      selection: { anchor: from + shift, head: to + shift },
       userEvent: 'input.style', // each style is its own undo step, however quick the clicks
     });
   }

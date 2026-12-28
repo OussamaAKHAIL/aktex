@@ -1,4 +1,4 @@
-// AKTeX — what is kept between launches: the chosen compiler and the projects.
+// AKTeX — what is kept between launches: the chosen compiler, the look and the projects.
 import * as fs from 'fs';
 
 export interface KnownProject {
@@ -7,14 +7,21 @@ export interface KnownProject {
   opened: number;
 }
 
+/** How the app looks, as chosen in Settings. The names are in ui/theme.ts. */
+export type Look = Pick<Settings, 'style' | 'windowButtons'>;
+
 export interface Settings {
   /** Folder of the pdflatex the user chose, or null to find one automatically. */
   compilerDir: string | null;
+  /** The colors of the app, or null for the first style. */
+  style: string | null;
+  /** The buttons of the window, or null for the circles. */
+  windowButtons: string | null;
   /** Most recently opened first. */
   projects: KnownProject[];
 }
 
-const DEFAULTS: Settings = { compilerDir: null, projects: [] };
+const DEFAULTS: Settings = { compilerDir: null, style: null, windowButtons: null, projects: [] };
 
 let file = '';
 let settings = DEFAULTS;
@@ -29,6 +36,8 @@ async function read(): Promise<void> {
     const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as Partial<Settings> | null;
     settings = {
       compilerDir: typeof saved?.compilerDir === 'string' ? saved.compilerDir : null,
+      style: typeof saved?.style === 'string' ? saved.style : null,
+      windowButtons: typeof saved?.windowButtons === 'string' ? saved.windowButtons : null,
       projects: Array.isArray(saved?.projects) ? saved.projects.filter((project) =>
         typeof project?.path === 'string' && typeof project.opened === 'number') : [],
     };
