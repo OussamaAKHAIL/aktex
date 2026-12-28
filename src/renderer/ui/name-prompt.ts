@@ -7,6 +7,8 @@ export interface NamePromptOptions {
   hint: string;
   confirm: string;
   value: string;
+  /** What is typed, when it is not a name. */
+  label?: string;
   /** Something else to choose, under the name. */
   choices?: HTMLElement;
   /** Why the previous name was refused. */
@@ -27,7 +29,7 @@ export function askName(options: NamePromptOptions): Promise<string | null> {
         </div>
         <div class="dialog-body">
           <div class="field">
-            <label for="name-prompt-input">Name</label>
+            <label for="name-prompt-input">${escapeHtml(options.label ?? 'Name')}</label>
             <input id="name-prompt-input" type="text" spellcheck="false" />
           </div>
           <p class="hint" style="margin-top:8px">${escapeHtml(options.hint)}</p>
@@ -83,8 +85,8 @@ export function askName(options: NamePromptOptions): Promise<string | null> {
       }
     });
     input.focus();
-    // Leave the extension out, so typing replaces only the name.
-    const dot = input.value.lastIndexOf('.');
+    // Leave the extension of a file out, so typing replaces only the name.
+    const dot = options.label ? 0 : input.value.lastIndexOf('.');
     input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
   });
 }
