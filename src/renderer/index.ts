@@ -23,6 +23,8 @@ import {
   undo,
   wrapSelection,
 } from './editor/editor';
+import { findInComparison, hideComparison } from './editor/compare';
+import { isLatexFile } from './editor/latex-lang';
 import { Formula, MathRange, findFirstMath, findMathAt, formulaFromSelection, isInMath, parseDelimited } from './editor/math';
 import { TexFile, filesOf, findDocument, isDocument, searchFolders } from './editor/documents';
 import { changeHeading, hasChapters, headingAt } from './editor/headings';
@@ -104,14 +106,17 @@ import { NamePromptOptions, askName } from './ui/name-prompt';
 import { KnownProject, renderProjects } from './ui/home';
 import { MissingPackages, askForPackages, downloadForDocument, wasPutOff } from './ui/package-download';
 import { openSettings } from './ui/settings';
+import { checkVersions, drawVersions, initVersions, queueVersionCheck, showVersionsOf } from './ui/version-control';
+import type { Author, ChangedFile, GitInfo, Version, VersionStatus } from '../main/git';
 
 
 interface ProjectPayload { path: string; files: FileNode[]; mainFile: string | null; }
 interface AboutDetails { version: string; windows: string; compiler: string; }
 interface Look { style: string | null; windowButtons: string | null; }
-interface CompilerStatus { available: boolean; label: string; directory: string | null; chosen: string | null; warning: string | null; isMiktex: boolean; }
+interface CompilerStatus { available: boolean; label: string; name: string | null; directory: string | null; chosen: string | null; warning: string | null; isMiktex: boolean; }
 type CreateResult = { path: string } | { error: string };
 type OpenedFile = { text: string; isUtf8: boolean } | { error: string };
+type Problem = { error: string };
 interface ImagePickResult { path: string; name: string; }
 interface ImageImportResult { absolutePath: string; relativePath: string; }
 
@@ -155,6 +160,20 @@ interface AKTeXApi {
   importImage(sourcePath: string, projectPath: string | null, documentFolder: string | null): Promise<ImageImportResult | null>;
   exportZip(): Promise<boolean>;
   importZip(): Promise<ProjectPayload | null>;
+  versionStatus(): Promise<VersionStatus | Problem>;
+  startVersions(pdfs: string[]): Promise<Problem | null>;
+  trustVersions(): Promise<Problem | null>;
+  getVersionAuthor(): Promise<Author>;
+  setVersionAuthor(author: Author): Promise<string | null>;
+  gitInfo(): Promise<GitInfo>;
+  chooseGit(): Promise<string | null>;
+  detectGit(): Promise<void>;
+  saveVersion(files: string[], message: string): Promise<'saved' | 'no-author' | Problem>;
+  listVersions(skip: number): Promise<Version[] | Problem>;
+  versionFiles(id: string): Promise<ChangedFile[] | Problem>;
+  readVersion(file: string, version: string | null): Promise<OpenedFile | null>;
+  restoreVersion(file: string, version: string): Promise<CreateResult | null>;
+  openGitSite(): void;
   getLook(): Look & { isMaximized: boolean };
   setLook(change: Partial<Look>): Promise<void>;
   openCompilerSite(name: 'miktex' | 'texlive'): void;
@@ -242,7 +261,7 @@ function logMissingCompiler(): void {
   if (!hasLogLink()) {
     addLog('No LaTeX compiler was found, so AKTeX cannot make a PDF.', 'error', { link: {
       text: 'Click here to get one.',
-      onClick: () => openSettings({ getCompiler: true }),
+      onClick: () => openSettings('latex'),
     } });
   }
   openLog();
@@ -281,7 +300,10 @@ function renderTabs(): void {
         return;
       }
       if (filePath !== activeFile) void activateFile(filePath);
-      else editor.focus();
+      else {
+        hideComparison();
+        editor.focus();
+      }
     });
     tabBar.appendChild(tab);
   }
@@ -353,7 +375,7 @@ async function openFile(requested: string): Promise<void> {
 
 function modeOf(filePath: string | null): FileMode {
   return {
-    isLatex: filePath === null || /\.(tex|bib|sty|cls|txt|bbl|def|tikz|ltx|dtx)$/i.test(filePath),
+    isLatex: filePath === null || isLatexFile(filePath),
     isReadOnly: filePath !== null && readOnly.has(filePath),
     visual: isVisual && canBeVisual(filePath) ? visualMode(shownFrom.join('|'), VISUAL_TOOLS) : [],
   };
@@ -397,6 +419,7 @@ function setVisual(isOn: boolean): void {
 
 /** Puts text in the editor pane. Without a file it is only a message. */
 function showText(content: string, filePath: string | null = null): void {
+  hideComparison();
   hideImage();
   hidePdfTab();
   suppressSave = true;
@@ -417,6 +440,7 @@ function updateTools(): void {
 
 async function activateFile(filePath: string): Promise<void> {
   if (filePath === activeFile) {
+    hideComparison(); // it covers the file
     revealInTree(filePath);
     refreshTree();
     return;
@@ -493,6 +517,7 @@ function saveFile(filePath: string): Promise<void> {
       failedSaves.delete(filePath);
       if (otherVersion === null) onDisk.set(filePath, content);
       else showDiskVersion(filePath, otherVersion);
+      queueVersionCheck();
     } catch (error) {
       unsaved.add(filePath);
       const message = `Could not save ${fileName(filePath)}: ${messageFor(error)}`;
@@ -504,8 +529,8 @@ function saveFile(filePath: string): Promise<void> {
   return saving;
 }
 
-/** Replace what AKTeX has of an open file with the version on disk. */
-function showDiskVersion(filePath: string, content: string): void {
+/** Replace what AKTeX has of an open file with the version on disk. `reason` says why there is another one. */
+function showDiskVersion(filePath: string, content: string, reason = `Loaded ${fileName(filePath)} again: another program changed it.`): void {
   onDisk.set(filePath, content);
   fileContents.set(filePath, content);
   unsaved.delete(filePath);
@@ -516,14 +541,14 @@ function showDiskVersion(filePath: string, content: string): void {
     suppressSave = false;
   }
   refreshOutlineDebounced();
-  toast(`Loaded ${fileName(filePath)} again: another program changed it.${inFront && !readOnly.has(filePath) ? ' Ctrl+Z brings your version back.' : ''}`, 'info', 6000);
+  toast(`${reason}${inFront && !readOnly.has(filePath) ? ' Ctrl+Z brings your version back.' : ''}`, 'info', 6000);
 }
 
 /**
  * Reload the file in front if Git or another program changed it. One with edits
  * is left for `file:save` to ask about; other tabs are checked when they open.
  */
-function reloadIfChanged(): void {
+function reloadIfChanged(reason?: string): void {
   // Between saves, so a file AKTeX is still writing is never read halfway.
   saving = saving.then(async () => {
     const filePath = activeFile;
@@ -541,16 +566,16 @@ function reloadIfChanged(): void {
       refreshOutlineDebounced();
       return;
     }
-    if (opened.text !== onDisk.get(filePath)) showDiskVersion(filePath, opened.text);
+    if (opened.text !== onDisk.get(filePath)) showDiskVersion(filePath, opened.text, reason);
   });
 }
 
-/** False, with a message, when some edits could not be saved. */
-async function saveAllFiles(): Promise<boolean> {
+/** False, with a message that names the consequence, when some edits could not be saved. */
+async function saveAllFiles(consequence = 'so this project stays open'): Promise<boolean> {
   for (const filePath of [...unsaved]) await saveFile(filePath);
   if (unsaved.size === 0) return true;
   const names = [...unsaved].map(fileName).join(', ');
-  toast(`Could not save ${names}, so this project stays open. Fix the problem, or close the tab to drop its edits.`, 'error', 8000);
+  toast(`Could not save ${names}, ${consequence}. Fix the problem, or close the tab to drop its edits.`, 'error', 8000);
   return false;
 }
 
@@ -642,6 +667,7 @@ async function acceptProject(payload: ProjectPayload): Promise<void> {
   if (!hasCompiler) logMissingCompiler();
   // First, because the main file may not open: nothing of the previous project may stay.
   showText(payload.mainFile ? '% Choose a file in the project tree.\n' : '% Create a main.tex file to begin.\n');
+  showVersionsOf(payload.path);
   setActivePath(fileName(payload.path));
   updateTools();
   renderTabs();
@@ -729,9 +755,48 @@ async function refreshProject(): Promise<void> {
     project = payload;
     refreshTree();
     await refreshDocument();
+    void checkVersions(); // a compile does not wait for it
   } catch (error) {
     toast(`Could not refresh the project tree: ${messageFor(error)}`, 'error', 6000);
   }
+}
+
+// ── Version control ──────────────────────────────────────────────────────────
+
+/** Runs something between the saves, so AKTeX writes no file meanwhile. */
+function inTurn<T>(action: () => Promise<T>): Promise<T> {
+  const done = saving.then(action);
+  saving = done.then(() => undefined, () => undefined);
+  return done;
+}
+
+/** Puts an older version of a file in the project, and shows it. */
+async function restoreVersion(file: string, version: string): Promise<void> {
+  if (!await saveAllFiles('so nothing was put back')) return;
+  const result = await inTurn(() => window.aktext.restoreVersion(file, version));
+  if (!result) return;
+  const name = fileName(file);
+  if ('error' in result) {
+    toast(`Could not put ${name} back. ${result.error}`, 'error', 8000);
+    return;
+  }
+  const filePath = knownPath(result.path);
+  const inFront = filePath === activeFile;
+  if (!inFront && !unsaved.has(filePath)) { // its tab reads the file again
+    fileContents.delete(filePath);
+    onDisk.delete(filePath);
+  }
+  await refreshProject();
+  await openFile(filePath);
+  if (inFront) showFileAgain(`${name} is the older version now.`);
+  else toast(`${name} is the older version now.`);
+}
+
+/** The file in front may have been written by another program, or by Git. */
+function showFileAgain(reason?: string): void {
+  reloadIfChanged(reason);
+  if (activeFile && isImage(activeFile)) void showImage(activeFile);
+  if (activeFile && isPdf(activeFile)) void showPdfTab(activeFile);
 }
 
 // ── Compile / PDF ────────────────────────────────────────────────────────────
@@ -760,6 +825,7 @@ async function refreshDocument(): Promise<void> {
   const found = filePath ? documentFor(filePath, sources) : project?.mainFile ?? null;
   if (filePath !== activeFile || folder !== project?.path) return; // another look is on its way
   setDocuments(sources.filter(isDocument).map(({ path }) => path));
+  drawVersions(); // which PDF files LaTeX made is known now
   activeDocument = found;
   required<HTMLElement>('btn-compile').title = `Compile${found ? ` ${relativeName(found)}` : ''} (Ctrl+Enter)`;
   await refreshOutlineNow();
@@ -1534,7 +1600,7 @@ function wireUi(): void {
     const button = addButton.getBoundingClientRect();
     showContextMenu(button.left, button.bottom + 4, { name: fileName(folder), path: folder, isDirectory: true }, { createOnly: true });
   });
-  required<HTMLButtonElement>('btn-find').addEventListener('click', () => openFind());
+  required<HTMLButtonElement>('btn-find').addEventListener('click', find);
   required<HTMLButtonElement>('btn-settings').addEventListener('click', () => openSettings());
   required<HTMLButtonElement>('wordmark').addEventListener('click', () => { void toggleHome(); });
   required<HTMLButtonElement>('btn-home-open').addEventListener('click', () => { void openProject(); });
@@ -1610,16 +1676,14 @@ function wireUi(): void {
   document.addEventListener('click', (event) => showMoreMenu(more.contains(event.target as Node) && moreMenu.hidden));
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !moreMenu.hidden) { showMoreMenu(false); more.focus(); } });
   window.addEventListener('focus', () => {
-    reloadIfChanged();
-    // Another program may have made it again.
-    if (activeFile && isImage(activeFile)) void showImage(activeFile);
-    if (activeFile && isPdf(activeFile)) void showPdfTab(activeFile);
+    showFileAgain();
+    void checkVersions();
   });
   document.addEventListener('keydown', (event) => {
     if (!home.hidden) return; // these all act on the workspace behind the homepage
     if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); void compileDocument(); }
     if (event.ctrlKey && event.key.toLowerCase() === 's') { event.preventDefault(); void saveActiveFile(); }
-    if (event.ctrlKey && event.key.toLowerCase() === 'f') { event.preventDefault(); openFind(); }
+    if (event.ctrlKey && event.key.toLowerCase() === 'f') { event.preventDefault(); find(); }
     // With a PDF in front, these keys are for that one instead of the preview.
     const inTab = activeFile !== null && isPdf(activeFile);
     if (event.ctrlKey && (event.key === '=' || event.key === '+')) { event.preventDefault(); if (inTab) zoomPdfTab(1); else updatePdfInfo(zoomIn()); }
@@ -1628,8 +1692,16 @@ function wireUi(): void {
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'v' && canBeVisual(activeFile)) { event.preventDefault(); setVisual(!isVisual); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); syncSelectionToPdf(); }
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); syncPdfToCode(); }
-    if (event.key === 'Escape') hideContextMenu();
+    if (event.key === 'Escape') {
+      hideContextMenu();
+      // Not when it closed a window, or the search in the comparison.
+      if (!event.defaultPrevented && hideComparison()) editor.focus();
+    }
   });
+}
+
+function find(): void {
+  if (!findInComparison()) openFind();
 }
 
 // ── Initialisation ───────────────────────────────────────────────────────────
@@ -1684,6 +1756,14 @@ async function initialise(): Promise<void> {
     colorOf: treeColor,
   });
   initOutline();
+  initVersions({
+    saveAll: saveAllFiles,
+    inTurn,
+    onRestore: restoreVersion,
+    onOpenFile: (file) => { if (project) void openFile(`${project.path}/${file}`); },
+    onChooseGit: () => openSettings('git'),
+    refresh: refreshProject,
+  });
   wireUi();
 
   setPageChangeHandler((page, pages) => updatePdfInfo({ page, pages, scale: getPdfState().scale }));

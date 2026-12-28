@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- **Version control** — the new branch button in the top bar shows the branch and how many files changed. It opens
+  a panel in place of the project tree, where you save versions of your project with a short message. It uses the
+  Git that is installed on your PC, and offers to get it when there is none. Nothing goes to the internet.
+- **Compare** — click a changed file to see the old and the new text with the changed words marked, under each
+  other or side by side.
+- **History** — every version with its date, author and files. Compare a file with the version before or with now,
+  and put an older version back. AKTeX asks first when you would lose changes that are in no version.
+- **Projects of other people** — when the Git settings of a project can start programs on your PC, AKTeX names them
+  and uses Git there only after you say that you trust the project.
+- **Your own Git** — in Settings, choose git.exe by hand when AKTeX does not find it, such as a copy on a USB stick.
+- **Your name in versions** — also in Settings: the name and email address that Git writes in each version.
+
+### Changed
+- **Settings** — a menu on the left, with one part at a time: LaTeX, Version control, Appearance and About AKTeX.
+  A dot in the menu shows whether LaTeX and Git were found. The buttons to get a program appear when it is missing.
+
+### Fixed
+- A file with the line ends of Windows keeps them when you edit it. Before, Git could see every line as changed.
+- “Export as ZIP” no longer packs the hidden `.git` folder with the whole history of the project, and “Import ZIP”
+  leaves one out.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

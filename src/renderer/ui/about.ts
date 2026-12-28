@@ -1,23 +1,28 @@
-// AKTeX — the "About AKTeX" section at the bottom of Settings.
+// AKTeX — the “About AKTeX” part of Settings.
 import { toast } from './toast';
 
 export function createAbout(): HTMLElement {
   const section = document.createElement('section');
   section.className = 'about';
-  section.setAttribute('aria-labelledby', 'about-title');
+  section.setAttribute('aria-label', 'About AKTeX');
   section.innerHTML = `
-    <h3 class="settings-label" id="about-title">About AKTeX</h3>
     <img src="logo.png" alt="AKTeX" draggable="false" />
     <p data-version></p>
-    <p class="hint">An offline LaTeX editor for Windows</p>
-    <p class="hint">Works offline. Your files stay on your computer.</p>
-    <div class="about-actions">
-      <button class="btn secondary" type="button" data-copy>Copy details</button>
-      <button class="btn secondary" type="button" data-report>Report a problem</button>
+    <p class="hint">An offline LaTeX editor for Windows. Your files stay on your computer.</p>
+    <div class="settings-row">
+      <div class="settings-words"><h4>Something is wrong?</h4><p class="hint">The details have only versions, no names and no files.</p></div>
+      <div class="settings-buttons">
+        <button class="btn secondary" type="button" data-report>Report a problem</button>
+        <button class="btn tertiary" type="button" data-copy>Copy details</button>
+      </div>
     </div>
-    <p class="hint">© 2026 Oussama AKHAIL ·
-      <button class="link" type="button" data-license="aktex" aria-expanded="false" aria-controls="about-license">MIT License</button> ·
-      <button class="link" type="button" data-license="packages" aria-expanded="false" aria-controls="about-license">Open-source licenses</button></p>
+    <div class="settings-row">
+      <div class="settings-words"><h4>Licenses</h4><p class="hint">© 2026 Oussama AKHAIL</p></div>
+      <div class="settings-buttons">
+        <button class="btn tertiary" type="button" data-license="aktex" aria-expanded="false" aria-controls="about-license">MIT License</button>
+        <button class="btn tertiary" type="button" data-license="packages" aria-expanded="false" aria-controls="about-license">Open-source licenses</button>
+      </div>
+    </div>
     <pre id="about-license" tabindex="0" role="region" aria-label="License text" hidden></pre>`;
   const version = section.querySelector('[data-version]');
   const text = section.querySelector('pre');
