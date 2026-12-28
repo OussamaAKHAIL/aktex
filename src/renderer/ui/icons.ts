@@ -11,13 +11,15 @@ type IconName =
   | 'new-file' | 'folder' | 'folder-open' | 'save' | 'compile' | 'stop'
   | 'search' | 'bib' | 'export' | 'import' | 'settings'
   | 'chevron-left' | 'chevron-right' | 'zoom-out' | 'zoom-in' | 'synctex'
-  | 'file-tex' | 'file-bib' | 'file-pdf' | 'file-image' | 'close' | 'plus'
+  | 'file-tex' | 'file-bib' | 'file-pdf' | 'file-image' | 'close' | 'plus' | 'minus'
   | 'undo' | 'redo' | 'ai' | 'magic' | 'reference' | 'formula'
   | 'formula-view' | 'table' | 'edit' | 'image' | 'omega' | 'more'
   | 'arrow-left' | 'arrow-right' | 'chevron-down'
   | 'sync-code' | 'sync-pdf' | 'fit-width' | 'fit-page'
   | 'terminal' | 'outline' | 'panel-left' | 'file' | 'check' | 'warning'
-  | 'trash' | 'log-open' | 'log-close' | 'plot' | 'text-style' | 'code';
+  | 'error'
+  | 'trash' | 'log-files' | 'log-open' | 'log-close' | 'plot' | 'visual' | 'text-style' | 'code'
+  | 'heading' | 'text-color' | 'highlight' | 'link';
 
 const COMMON = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
 
@@ -32,7 +34,7 @@ const SYMBOLS: Record<IconName, string> = {
   bib: `<path d="M4 2h8a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V3a1 1 0 011-1z"/><path d="M3 5h10"/><line x1="6" y1="8" x2="10" y2="8"/><line x1="6" y1="10.5" x2="9" y2="10.5"/>`,
   export: `<path d="M8 2v7.5"/><path d="M5 7l3 3.5 3-3.5"/><path d="M2.5 12.5h11"/>`,
   import: `<path d="M8 10.5V3"/><path d="M5 5.5l3-3.5 3 3.5"/><path d="M2.5 12.5h11"/>`,
-  settings: `<circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.27 1.27M11.33 11.33l1.27 1.27M3.4 12.6l1.27-1.27M11.33 4.67l1.27-1.27"/>`,
+  settings: `<path d="M6.89 3.38L7.03 1.57L8.97 1.57L9.11 3.38L10.48 3.95L11.86 2.77L13.23 4.14L12.05 5.52L12.62 6.89L14.43 7.03L14.43 8.97L12.62 9.11L12.05 10.48L13.23 11.86L11.86 13.23L10.48 12.05L9.11 12.62L8.97 14.43L7.03 14.43L6.89 12.62L5.52 12.05L4.14 13.23L2.77 11.86L3.95 10.48L3.38 9.11L1.57 8.97L1.57 7.03L3.38 6.89L3.95 5.52L2.77 4.14L4.14 2.77L5.52 3.95z"/><circle cx="8" cy="8" r="2.1"/>`,
   'chevron-left': `<path d="M10 4L6 8l4 4"/>`,
   'chevron-right': `<path d="M6 4l4 4-4 4"/>`,
   'zoom-out': `<circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5"/><line x1="4.5" y1="6.5" x2="8.5" y2="6.5"/>`,
@@ -45,6 +47,8 @@ const SYMBOLS: Record<IconName, string> = {
   close: `<line x1="4.5" y1="4.5" x2="11.5" y2="11.5"/><line x1="11.5" y1="4.5" x2="4.5" y2="11.5"/>`,
   plus: `<line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/>`,
 
+  minus: `<line x1="3" y1="8" x2="13" y2="8"/>`,
+
   // ── Code toolbar / tools ────────────────────────────────────────────────
   undo: `<path d="M5.5 4.5L2.5 7.5l3 3"/><path d="M2.5 7.5H10a3.5 3.5 0 010 7H8"/>`,
   redo: `<path d="M10.5 4.5l3 3-3 3"/><path d="M13.5 7.5H6a3.5 3.5 0 000 7h2"/>`,
@@ -56,7 +60,7 @@ const SYMBOLS: Record<IconName, string> = {
   table: `<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M2 6h12M2 9.5h12M6 2.5v11M10 2.5v11"/>`,
   edit: `<path d="M11.2 2.3l2.5 2.5L5 13.5l-3 .5.5-3 8.7-8.7z"/><path d="M9.6 3.9l2.5 2.5"/>`,
   image: `<rect x="2" y="2" width="12" height="12" rx="1.5"/><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"/><path d="M2 11.5l3.5-4 3 3 2-2 3 2.5"/>`,
-  omega: `<path d="M4.2 12.5H2.3v-1c1.7-.9 2.5-2 2.5-3.6C4.8 5.4 6.2 3.5 8 3.5s3.2 1.9 3.2 4.4c0 1.6.8 2.7 2.5 3.6v1h-1.9"/><path d="M5.6 12.5h4.8"/>`,
+  omega: `<path d="M2.5 13.3h3.6v-1.9C4.3 10.6 3.2 9 3.2 7.2a4.8 4.8 0 019.6 0c0 1.8-1.1 3.4-2.9 4.2v1.9h3.6"/>`,
   more: `<circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none"/>`,
   'arrow-left': `<path d="M13 8H3M7 4L3 8l4 4"/>`,
   'arrow-right': `<path d="M3 8h10M9 4l4 4-4 4"/>`,
@@ -72,9 +76,16 @@ const SYMBOLS: Record<IconName, string> = {
   check: `<path d="M3 8.5l3.2 3L13 4.8"/>`,
   warning: `<path d="M8 2.2l6 10.8H2L8 2.2z"/><path d="M8 6v3.2"/><circle cx="8" cy="11.2" r=".7" fill="currentColor" stroke="none"/>`,
   plot: `<path d="M2.5 2.5v11h11"/><path d="M4.8 10.5l2.7-4 2.6 2 3.4-5"/>`,
+  visual: `<rect x="2.5" y="1.8" width="11" height="12.4" rx="1.4"/><path d="M5 4.8h6M5 7h3.5"/><path d="M5 11.6l2-2.1 1.4 1.3L10 9l1.2 1.4"/>`,
   'text-style': `<path d="M4 10.3L8 2.3l4 8M5.4 7.6h5.2"/><path d="M3 13.6h10"/>`,
+  heading: `<path d="M3.5 3v10M12.5 3v10M3.5 8h9"/>`,
+  'text-color': `<path d="M4.4 9.6L8 1.9l3.6 7.7M5.6 7h4.8"/><path d="M2.8 13.6h10.4" stroke="#e5484d" stroke-width="2.6"/>`,
+  highlight: `<path d="M9.7 1.9l3.4 3.4-5.4 4.6-2.6-2.6zM5.1 7.3l-1.4 2.6h3.1l.9-.1"/><path d="M2.8 13.6h10.4" stroke="#f2d024" stroke-width="2.6"/>`,
+  link: `<path d="M6.6 4.2H4.8a3.3 3.3 0 000 6.6h1.4M9.4 4.2h1.8a3.3 3.3 0 013.2 2.5M5.6 7.5h4.8"/><path d="M12 9.2v5M9.5 11.7h5"/>`,
   code: `<path d="M5 4.5L1.8 8 5 11.5M11 4.5L14.2 8 11 11.5M9.2 3L6.8 13"/>`,
+  'log-files': `<path d="M10.5 4.5V3a1 1 0 00-1-1H3.5a1 1 0 00-1 1v8a1 1 0 001 1H5"/><rect x="5" y="4.5" width="8.5" height="9.5" rx="1"/><path d="M7.2 7.6h4.1M7.2 9.8h4.1M7.2 12h2.4"/>`,
   trash: `<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/><path d="M6.8 7v3.8M9.2 7v3.8"/>`,
+  error: `<circle cx="8" cy="8" r="6"/><path d="M6 6l4 4M10 6l-4 4"/>`,
   'log-open': `<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10h4"/><path d="M1.5 5h13"/>`,
   'log-close': `<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10h4"/><path d="M12 2.5v11"/>`,
 };

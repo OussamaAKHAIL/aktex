@@ -5,6 +5,8 @@ export type ToastKind = 'info' | 'error';
 export function toast(message: string, kind: ToastKind = 'info', timeout = 3200): void {
   const root = document.getElementById('toast-root');
   if (!root) return;
+  // A failed save is tried again while the user types: one message is enough.
+  if (Array.from(root.children).some((shown) => shown.textContent === message)) return;
   const element = document.createElement('div');
   element.className = `toast${kind === 'error' ? ' error' : ''}`;
   element.textContent = message;

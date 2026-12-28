@@ -30,34 +30,43 @@ No internet required. No subscription. Just write and compile.
 **Write**
 
 - **Homepage** — starts with your projects, newest first, and can create a new one; click the AKTeX logo to return to it
-- **Multi-file tabs** — open `main.tex` and your chapters side by side, with autosave as you type
-- **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename and delete from the right-click menu
+- **Multi-file tabs** — open `main.tex`, your chapters, any other text file, pictures and PDFs side by side, with autosave as you type
+- **Project file tree** — folders that expand and close, and a “+” menu to add files and folders; rename, delete and compile from the right-click menu. Logs, the compiled PDF and other files made by LaTeX are in a list of their own
 - **Outline** — live section navigation that follows `\input` and `\include`
 - **Editor** — CodeMirror 6 with LaTeX highlighting, autocomplete, and visual line wrapping that never changes your source
 - **Safe with other programs** — files changed by Git or OneDrive are reloaded, and AKTeX asks before replacing someone else's changes
 
 **Insert**
 
-- **Table generator** — fill in a grid, choose lines and alignment
-- **Plot generator** — functions of x, or lines, points and bars from data typed or pasted from Excel
-- **Code boxes** — 20 languages, with line numbers, frame and your own colors
-- **Styles and colors** — bold, italic, size, text color and highlight, in text and in formulas
+- **Table generator** — fill in a grid, choose lines, alignment and row height, and drag the columns to the widths you want
+- **Plot generator** — functions of x, or lines, points and bars from a table that you type, paste from Excel or open as CSV, shown while you type; click the title, a name or a curve to change its text, color or line
+- **Code boxes** — 21 languages, Arduino included, with line numbers, frame and your own colors
+- **Edit again** — put the cursor in a table, plot, code box, image or formula and click the pencil to change it in the window that made it
+- **Titles** — turn a line into a section or subsection, and back, with one button
+- **Lists and links** — eight kinds of list, and links with your own text and color
+- **Text style** — bold, italic, underline, fonts, sizes, text color and highlight
 - **Symbol picker** — Greek letters, operators, relations, arrows and sets
 - **Formula editor and viewer** — offline KaTeX preview, also when you hover over a formula
 - **Images** — copied into `figures/` and wrapped in a `figure` environment
-- **Packages load themselves** — a missing `\usepackage` line is added to your main file automatically
+- **Packages load themselves** — a missing `\usepackage` line is added to your document automatically
 
 **Compile and read**
 
 - **One-click compile** — press `Ctrl+Enter` or click Compile, with a live log; BibTeX and Biber run when needed
-- **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings
-- **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
+- **Several documents in one project** — Compile builds the one you are working on, also from one of its chapters
+- **Missing packages** — with MiKTeX, AKTeX offers to download the LaTeX packages that are not there yet, and never without your click
+- **Automatic compiler detection** — finds TeX Live or MiKTeX, or choose `pdflatex.exe` yourself in Settings, with links to get one when there is none
+- **High-resolution PDF viewer** — crisp rendering, selectable text, fit width / fit page, a Download button, and zoom by buttons, `Ctrl + wheel`, pinch or keyboard
+- **Visual mode** — titles, styled text, formulas, pictures, tables and plots look real while you write; the LaTeX stays as it is
+- **Templates** — start a project as an article, a report, a CV, slides or a letter
+- **Errors in plain words** — what went wrong and how to fix it, with LaTeX's own message under it; a click opens the right line
 - **Two-click SyncTeX** — select code and press **To PDF** to jump and highlight; click the PDF once and press **To code** (or double-click) to jump back
 
 **And also**
 
 - **ZIP import / export** — Overleaf-compatible
-- **Resizable panes** and a dark theme inspired by the AKTeX logo
+- **Resizable panes**
+- **Style** — AKTeX (dark, inspired by the logo), Midnight or the light Daylight, and window buttons like Mac or like Windows, chosen in Settings
 - **About AKTeX** — version, details for a bug report, and all licenses, at the bottom of Settings
 
 ---
@@ -196,10 +205,11 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 - [x] Reliable `npm run dev` launch (clears `ELECTRON_RUN_AS_NODE`)
 - [x] Installer force-closes running copies and recovers locked uninstaller files
 - [x] Homepage, new projects, folders in the project tree
-- [x] Settings: compiler choice and About AKTeX
+- [x] Settings: compiler choice, style and About AKTeX
 - [x] Table, plot and code box generators, symbol picker, styles and colors
 - [x] LaTeX packages added automatically
-- [ ] Reference insertion, more settings (font size, theme)
+- [x] Several documents per project, other file formats, editing inserted blocks
+- [ ] Reference insertion, more settings (font size)
 - [ ] Code signing for Windows distribution
 
 ---
@@ -207,8 +217,6 @@ Every push to `main` and every `v*` tag triggers a GitHub Actions workflow that 
 ## Known Limitations
 
 - Text typed in the last half second before closing AKTeX may not be saved. Press `Ctrl + S` first.
-- Renaming a file does not update the `\input` lines that use its old name.
-- Formula previews do not know your own `\newcommand` shortcuts.
 - Windows x64 only, and compiling uses `pdflatex`.
 
 Found something else? Use **Report a problem** at the bottom of Settings, or open an

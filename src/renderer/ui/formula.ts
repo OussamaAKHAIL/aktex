@@ -1,13 +1,12 @@
 // AKTeX — offline formula editor and formula viewer, powered by KaTeX.
 
+import type { Macros } from '../editor/macros';
 import katex from 'katex';
 import { Formula, parseDelimited } from '../editor/math';
+import { formulaSigns } from '../editor/signs';
+import { InsertTarget } from './insert-dialog';
 import { askName } from './name-prompt';
 import { escapeHtml, toast } from './toast';
-
-export interface FormulaToolsOptions {
-  onInsert: (latex: string) => void;
-}
 
 interface Snippet {
   latex: string;
@@ -244,7 +243,7 @@ function saveFormula(formula: SavedFormula): void {
 }
 
 function wrappedLatex(raw: string, block: boolean, environment: string | null): string {
-  const source = raw.trim();
+  const source = formulaSigns(raw.trim());
   const pasted = parseDelimited(source);
   // A pasted environment is already complete. Pasted `$…$` or `\[…\]` gives way
   // to the chosen style, so delimiters are never nested.
@@ -257,12 +256,14 @@ function wrappedLatex(raw: string, block: boolean, environment: string | null): 
     // These are only parts of a formula; the others are complete ones.
     if (!['cases', 'pmatrix', 'bmatrix'].includes(environment)) return latex;
   }
-  return block || environment === 'display' ? `\\[\n${latex}\n\\]` : `$${latex}$`;
+  // A comment at the end would hide the closing $.
+  const end = /(?<!\\)%[^\n]*$/.test(latex) ? '\n$' : '$';
+  return block || environment === 'display' ? `\\[\n${latex}\n\\]` : `$${latex}${end}`;
 }
 
 // ── Formula editor ───────────────────────────────────────────────────────────
 
-export function openFormulaEditor(options: FormulaToolsOptions): void {
+export function openFormulaEditor(options: InsertTarget): void {
   const existing = document.getElementById('formula-editor-overlay');
   if (existing) {
     (existing.querySelector<HTMLTextAreaElement>('.formula-input'))?.focus();
@@ -321,7 +322,7 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
         <button class="btn secondary" type="button" data-formula-action="copy">Copy</button>
         <span class="foot-spacer"></span>
         <button class="btn secondary" type="button" data-formula-action="cancel">Cancel</button>
-        <button class="btn primary" type="button" data-formula-action="insert">Insert</button>
+        <button class="btn primary" type="button" data-formula-action="insert">${options.original === undefined ? 'Insert' : 'Update'}</button>
       </div>
     </div>`;
 
@@ -363,6 +364,7 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
         throwOnError: true,
         strict: 'ignore',
         trust: false,
+        macros: { ...ownMacros },
         output: 'html',
       });
       preview.innerHTML = html;
@@ -568,7 +570,22 @@ export function openFormulaEditor(options: FormulaToolsOptions): void {
   document.addEventListener('keydown', onKeyDown, true);
 
   renderCategories();
-  textarea.value = '';
+  if (options.original !== undefined) {
+    const formula = parseDelimited(options.original);
+    const environment = /^\\begin\{([a-zA-Z]+\*?)\}/.exec(options.original)?.[1];
+    if (environment && Array.from(envSelect.options).some((option) => option.value === environment)) {
+      envCheck.checked = true;
+      envSelect.disabled = false;
+      envSelect.value = environment;
+      textarea.value = formula?.body.trim() ?? options.original;
+    } else if (environment || !formula) {
+      textarea.value = options.original; // such as align*, which is kept whole
+    } else {
+      textarea.value = formula.body.trim();
+      styleBlock = formula.display;
+      overlay.querySelectorAll<HTMLInputElement>('input[name="formula-style"]').forEach((radio) => { radio.checked = (radio.value === 'block') === styleBlock; });
+    }
+  }
   updatePreview();
   textarea.focus();
   document.querySelector('#btn-formula-editor')?.classList.add('active');
@@ -581,6 +598,31 @@ let viewerElement: HTMLElement | null = null;
 export function closeFormulaViewer(): void {
   viewerElement?.remove();
   viewerElement = null;
+}
+
+/** The commands that the document in use defines. KaTeX may add to the object it gets, so it gets a copy. */
+let ownMacros: Macros = {};
+
+export function setMacros(macros: Macros): void {
+  ownMacros = macros;
+}
+
+/** A formula as HTML. Null when KaTeX cannot show it. */
+export function renderMath(latex: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(latex, { displayMode, throwOnError: true, strict: 'ignore', trust: false, macros: { ...ownMacros }, output: 'html' });
+  } catch {
+    return null;
+  }
+}
+
+/** A line of LaTeX text, such as a name with a formula in it, as HTML. Null when KaTeX cannot show it. */
+export function renderText(latex: string): string | null {
+  try {
+    return katex.renderToString(`\\text{${latex}}`, { throwOnError: true, strict: 'ignore', trust: false, macros: { ...ownMacros }, output: 'html' });
+  } catch {
+    return null;
+  }
 }
 
 // ── Hover preview ─────────────────────────────────────────────────────────────
@@ -601,6 +643,7 @@ export function showFormulaHover(latex: string, display: boolean, clientX: numbe
       throwOnError: true,
       strict: 'ignore',
       trust: false,
+      macros: { ...ownMacros },
       output: 'html',
     });
   } catch {
@@ -657,6 +700,7 @@ export function openFormulaViewer(formula: Formula | null, anchor: HTMLElement |
         throwOnError: true,
         strict: 'ignore',
         trust: false,
+        macros: { ...ownMacros },
       });
     } catch (error) {
       body.textContent = error instanceof Error ? error.message : String(error);

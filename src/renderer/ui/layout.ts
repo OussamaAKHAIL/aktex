@@ -18,7 +18,7 @@ interface SplitterOptions {
   reset: () => void;
 }
 
-function installSplitter(options: SplitterOptions): void {
+export function installSplitter(options: SplitterOptions): void {
   const { element, axis, get, set, min, max, invert = false, onEnd, reset } = options;
   let dragging = false;
   let startPosition = 0;
@@ -35,6 +35,8 @@ function installSplitter(options: SplitterOptions): void {
     startValue = get();
     element.classList.add('dragging');
     element.setPointerCapture(event.pointerId);
+    // Also when the element is taken off the page while it is dragged.
+    document.addEventListener('lostpointercapture', finish, { once: true });
     document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
     document.body.style.userSelect = 'none';
   });
@@ -83,7 +85,6 @@ const STORAGE_KEYS = {
   pdf: 'aktex.layout.pdf',
   log: 'aktex.layout.log',
   project: 'aktex.layout.project',
-  logCollapsed: 'aktex.layout.logCollapsed',
   outlineCollapsed: 'aktex.layout.outlineCollapsed',
 } as const;
 
@@ -115,49 +116,39 @@ export function initLayout(): void {
 
   if (!sidebar || !pdfPane || !logPanel || !projectSection || !workspace) return;
 
+  // Each size is the one the user chose. What is shown is smaller while the window has no
+  // room for it, and the chosen size comes back with the room.
+  const fit = (size: number, min: number, max: number): number => Math.max(min, Math.min(max, size));
+
   const sidebarMin = 170;
   const sidebarMax = (): number => Math.max(sidebarMin, Math.min(480, workspace.clientWidth - 360));
   let sidebarWidth = readNumber(STORAGE_KEYS.sidebar, 224);
-  sidebarWidth = Math.max(sidebarMin, Math.min(sidebarMax(), sidebarWidth));
+  const sidebarShown = (): number => fit(sidebarWidth, sidebarMin, sidebarMax());
 
   const pdfMin = 280;
-  const pdfMax = (): number => Math.max(pdfMin, workspace.clientWidth - sidebarWidth - 300);
+  const pdfMax = (): number => Math.max(pdfMin, workspace.clientWidth - sidebarShown() - 300);
   let pdfWidth = readNumber(STORAGE_KEYS.pdf, 620);
-  pdfWidth = Math.max(pdfMin, Math.min(pdfMax(), pdfWidth));
+  const pdfShown = (): number => fit(pdfWidth, pdfMin, pdfMax());
 
   const logMin = 80;
   const logMax = (): number => Math.max(logMin, window.innerHeight - 260);
   let logHeight = readNumber(STORAGE_KEYS.log, 148);
-  logHeight = Math.max(logMin, Math.min(logMax(), logHeight));
+  const logShown = (): number => fit(logHeight, logMin, logMax());
 
   const projectMin = 90;
   const projectMax = (): number => Math.max(projectMin, sidebar.clientHeight - 110);
   let projectHeight = readNumber(STORAGE_KEYS.project, 320);
-  projectHeight = Math.max(projectMin, Math.min(projectMax(), projectHeight));
+  const projectShown = (): number => fit(projectHeight, projectMin, projectMax());
 
+  const applyPdf = (): void => cssVar('--pdf-width', pdfShown());
   const applySidebar = (): void => {
-    sidebarWidth = Math.max(sidebarMin, Math.min(sidebarMax(), sidebarWidth));
-    cssVar('--sidebar-width', sidebarWidth);
-    if (pdfWidth > pdfMax()) {
-      pdfWidth = pdfMax();
-      cssVar('--pdf-width', pdfWidth);
-    }
+    cssVar('--sidebar-width', sidebarShown());
+    applyPdf();
   };
-  const applyPdf = (): void => {
-    pdfWidth = Math.max(pdfMin, Math.min(pdfMax(), pdfWidth));
-    cssVar('--pdf-width', pdfWidth);
-  };
-  const applyLog = (): void => {
-    logHeight = Math.max(logMin, Math.min(logMax(), logHeight));
-    cssVar('--log-height', logHeight);
-  };
-  const applyProject = (): void => {
-    projectHeight = Math.max(projectMin, Math.min(projectMax(), projectHeight));
-    cssVar('--project-height', projectHeight);
-  };
+  const applyLog = (): void => cssVar('--log-height', logShown());
+  const applyProject = (): void => cssVar('--project-height', projectShown());
 
   applySidebar();
-  applyPdf();
   applyLog();
   applyProject();
 
@@ -166,7 +157,7 @@ export function initLayout(): void {
     installSplitter({
       element: sidebarSplitter,
       axis: 'x',
-      get: () => sidebarWidth,
+      get: sidebarShown,
       set: (value) => { sidebarWidth = value; applySidebar(); },
       min: sidebarMin,
       max: sidebarMax,
@@ -180,14 +171,14 @@ export function initLayout(): void {
     installSplitter({
       element: pdfSplitter,
       axis: 'x',
-      get: () => pdfWidth,
+      get: pdfShown,
       set: (value) => { pdfWidth = value; applyPdf(); },
       min: pdfMin,
       // Dragging the splitter to the left makes the PDF pane wider.
       invert: true,
       max: () => pdfMax(),
       onEnd: () => saveNumber(STORAGE_KEYS.pdf, pdfWidth),
-      reset: () => { pdfWidth = Math.min(620, pdfMax()); applyPdf(); saveNumber(STORAGE_KEYS.pdf, pdfWidth); },
+      reset: () => { pdfWidth = 620; applyPdf(); saveNumber(STORAGE_KEYS.pdf, pdfWidth); },
     });
   }
 
@@ -196,7 +187,7 @@ export function initLayout(): void {
     installSplitter({
       element: logSplitter,
       axis: 'y',
-      get: () => logHeight,
+      get: logShown,
       set: (value) => { logHeight = value; applyLog(); },
       min: logMin,
       max: logMax,
@@ -211,7 +202,7 @@ export function initLayout(): void {
     installSplitter({
       element: projectSplitter,
       axis: 'y',
-      get: () => projectHeight,
+      get: projectShown,
       set: (value) => { projectHeight = value; applyProject(); },
       min: projectMin,
       max: projectMax,
@@ -222,25 +213,17 @@ export function initLayout(): void {
 
   window.addEventListener('resize', () => {
     applySidebar();
-    applyPdf();
     applyLog();
     applyProject();
   });
 }
 
-export function restoreCollapsedState(): { log: boolean; outline: boolean } {
+export function restoreOutlineCollapsed(): boolean {
   try {
-    return {
-      log: localStorage.getItem(STORAGE_KEYS.logCollapsed) === '1',
-      outline: localStorage.getItem(STORAGE_KEYS.outlineCollapsed) === '1',
-    };
+    return localStorage.getItem(STORAGE_KEYS.outlineCollapsed) === '1';
   } catch {
-    return { log: false, outline: false };
+    return false;
   }
-}
-
-export function persistLogCollapsed(value: boolean): void {
-  try { localStorage.setItem(STORAGE_KEYS.logCollapsed, value ? '1' : '0'); } catch { /* storage disabled */ }
 }
 
 export function persistOutlineCollapsed(value: boolean): void {
